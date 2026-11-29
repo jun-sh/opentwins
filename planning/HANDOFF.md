@@ -1,4 +1,4 @@
-# 交接文档（更新于 2026-11-27：PR #1 已合并进 fork 的 `main`；2026-11-24 起只做机器人，核电/泵组已移除）
+# 交接文档（更新于 2026-11-28：PR #1 已合并进 fork 的 `main`，旧分支已清理；2026-11-24 起只做机器人，核电/泵组已移除）
 
 新对话从这里开始：先读本文件，按需再读 `p0-verification.md`、`type-design.md`、`p3-phm.md`、`../stack/README.md`。
 
@@ -35,7 +35,7 @@
 
 ## 4. 当前环境
 
-- 代码在 fork（远程 `fork` = jun-sh/opentwins）。P1–P5 全部工作经 PR https://github.com/jun-sh/opentwins/pull/1 于 2026-11-27 以 merge commit 合并进 `fork/main`；**新工作从 `fork/main` 开新分支**，`feat/phm-p1-stack` 不再使用。`origin` 是上游 ertis-research/opentwins，不要推送到那里。服务栈运行在本机 DGX 上（核心 compose 项目 `phm`；另有独立项目 `phm-analytics`（P3 worker，`stack/phm/`），只加入 `phm_default` 网络）。
+- 代码在 fork（远程 `fork` = jun-sh/opentwins）。P1–P5 全部工作经 PR https://github.com/jun-sh/opentwins/pull/1 于 2026-11-27 以 merge commit 合并进 `fork/main`；**新工作从 `fork/main` 开新分支**。本地 `main` 跟踪 `fork/main`。2026-11-28 清理：`feat/phm-p1-stack` 和 4 个子会话分支 `claude/phm-{p3-pipeline,p4-opcua-pump,p5-offline-sbom,cve-upgrade}-*` 已在本地和 fork 上删除（均已并入 `main`），对应 worktree 已移除（含 P5 里 11-23 的旧离线包，最新包在 `stack/offline/dist/`）；子会话除 P5 外都已归档（P5 被应用报告仍有未完成任务，需在侧边栏手动归档）。`origin` 是上游 ertis-research/opentwins，不要推送到那里。服务栈运行在本机 DGX 上（核心 compose 项目 `phm`；另有独立项目 `phm-analytics`（P3 worker，`stack/phm/`），只加入 `phm_default` 网络）。
 - 登录：Grafana http://127.0.0.1:13000，Ditto UI http://127.0.0.1:18080/ui/。两者都用 `admin`，密码在 `stack/.env`（git 忽略）。
 - MQTT 供边缘接入：`<DGX>:11883`，用户 `edge`。主题约定见 `stack/README.md`。
 - **G1 跳板机**：`ssh server@10.10.61.210`（本机已配好 SSH 密钥，不用密码）。网卡 `enp6s0`（192.168.123.99）直连 G1 内网，G1 的 PC2 是 192.168.123.164。可用的 SDK 解释器：`/home/server/workspace/gr00t_wbc/.venv/bin/python`（含 `unitree_sdk2py`）。**gr00t_wbc 属于他人正在进行的工作，禁止修改其中任何文件**：脚本放在 `/tmp` 或自己的目录，运行时设置 `PYTHONDONTWRITEBYTECODE=1`。
