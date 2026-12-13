@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机器人孪生 PHM 总览</title>
+<meta name="claude:search" content="Project overview of an open-source robot digital twin and PHM reference architecture built on Eclipse Ditto, InfluxDB, Telegraf, MQTT and Grafana. Shows the data-flow architecture diagram, roadmap progress P0 to P5, Thing Model type reuse across three robots, what can be previewed without hardware, and open items. Looks like a precision instrument panel in aluminium grey with an orange pointer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1f22);--ink:light-dark(#111214,#ecedef);--mute:light-dark(#55585e,#9a9da3);--line:light-dark(#c9cbcf,#33363b);--acc:#ff4f00;--ok:light-dark(#111214,#ecedef)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,"Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.08;font-weight:700;margin:0 0 12px;letter-spacing:-.01em}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.15;margin:0 0 18px}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:70ch}
+.lead{font-size:18px;color:var(--mute);max-width:62ch}
+a{color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
+code{font:14px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);font-size:15px;white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;color:var(--mute)}nav.scroll a:hover{color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:22px}
+.kpi{background:var(--bg);padding:14px 16px}
+.kpi b{display:block;font-size:30px;line-height:1.1;font-weight:700}
+.kpi span{font-size:14px;color:var(--mute)}
+.kpi.hot b{color:var(--acc)}
+figure{margin:24px 0 0}
+figure svg{width:100%;height:auto;display:block;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:80ch}
+.diagram{overflow-x:auto}.diagram svg{min-width:720px}
+.road{display:grid;gap:10px}
+.step{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;align-items:start;padding:14px 0;border-top:1px solid var(--line)}
+.step .tag{font-weight:700;font-size:18px}
+.meter{height:8px;background:var(--line);margin:6px 0 8px;position:relative}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.step.done .meter i{background:var(--ink)}
+.step.part .meter i{background:var(--acc)}
+.step.off{color:var(--mute)}.step.off .tag{text-decoration:line-through}
+.state{font-size:14px;font-weight:500}
+.step ul{margin:4px 0 0;padding-left:18px;color:var(--mute);font-size:15px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+.card{background:var(--card);border:1px solid var(--line);padding:18px}
+.card .url{font-size:14px;color:var(--mute);margin-bottom:8px}
+.card .why{font-size:15px}
+.pick{border-color:var(--acc);border-width:2px}
+.pick h3::after{content:"先看这个";font-size:12px;font-weight:500;color:#fff;background:var(--acc);padding:2px 7px;margin-left:8px;vertical-align:2px}
+.bars{display:grid;gap:8px;margin-top:8px}
+.bar{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:14px}
+.bar .t{height:14px;background:var(--line);position:relative}
+.bar .t i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.bar .t i.hi{background:var(--acc)}
+.bar code{font-size:13px}
+.bar .n{text-align:right;font-variant-numeric:tabular-nums}
+.todo{counter-reset:t;list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.todo li{border-left:3px solid var(--acc);padding:4px 0 4px 14px}
+.todo li b{display:block}
+.todo li span{color:var(--mute);font-size:15px}
+.note{font-size:14px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mute)}
+.scroll{overflow-x:auto}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){.step{grid-template-columns:1fr;gap:4px}.bar{grid-template-columns:minmax(0,1fr) 44px}.bar .t{grid-column:1/-1;order:3}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<nav class="scroll" aria-label="章节">
+  <a href="#arch">架构</a><a href="#road">路线图</a><a href="#types">类型复用</a><a href="#preview">现在能看什么</a><a href="#glue">胶水代码</a><a href="#todo">待人工</a><a href="#risk">许可证与局限</a>
+</nav>
+
+<header class="band">
+  <div class="in">
+    <h1>不接真机的部分都已完成，剩下的要靠真机和人工决定</h1>
+    <p class="lead">只集成成熟开源项目的机器人数字孪生 + PHM（预测性健康管理）参考架构。用 Unitree G1、Franka Panda、AgileX PiperX 三台机器人验证：同一套部件类型跨厂商复用，新增一台机器人只需写一个适配器和一个资产模型。状态截至 2026-12-13。</p>
+    <div class="kpis">
+      <div class="kpi"><b>3</b><span>台机器人孪生在线</span></div>
+      <div class="kpi"><b>42</b><span>个关节每 120 s 评估一次</span></div>
+      <div class="kpi"><b>13</b><span>个容器，docker-compose</span></div>
+      <div class="kpi"><b>≤300</b><span>行胶水代码上限（每块）</span></div>
+      <div class="kpi hot"><b>0</b><span>台真机关节数据在线</span></div>
+    </div>
+
+    <figure id="arch" class="diagram">
+      <svg viewBox="0 0 1200 430" role="img" aria-label="数据流：三台机器人经各自的只读适配器把数据发到 MQTT；高频原始数据经 Telegraf 写入 InfluxDB，低频状态写入 Ditto 孪生；PHM worker 读 InfluxDB 聚合数据，评估结果写回 Ditto 和 InfluxDB；Grafana 和 Ditto UI 用来查看。" font-family="Geist, 'Noto Sans SC', sans-serif" font-size="13">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+          <marker id="aho" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+        </defs>
+        <g fill="none" stroke="currentColor" stroke-width="1.5">
+          <!-- robots -->
+          <rect x="10" y="40" width="150" height="70"/><rect x="10" y="170" width="150" height="70"/><rect x="10" y="300" width="150" height="70"/>
+          <!-- adapters -->
+          <rect x="220" y="40" width="160" height="70"/><rect x="220" y="170" width="160" height="70"/><rect x="220" y="300" width="160" height="70"/>
+          <!-- mqtt -->
+          <rect x="450" y="150" width="130" height="110"/>
+          <!-- telegraf, influx -->
+          <rect x="650" y="40" width="130" height="60"/><rect x="850" y="30" width="160" height="80"/>
+          <!-- ditto -->
+          <rect x="650" y="300" width="360" height="80" stroke-width="2.5"/>
+          <!-- viewers -->
+          <rect x="1060" y="30" width="130" height="80"/><rect x="1060" y="300" width="130" height="80"/>
+        </g>
+        <!-- PHM worker accent -->
+        <rect x="850" y="160" width="160" height="80" fill="none" stroke="#ff4f00" stroke-width="2.5"/>
+        <g fill="currentColor" text-anchor="middle">
+          <text x="85" y="70" font-weight="700">Unitree G1</text><text x="85" y="90">29 关节 · DDS</text>
+          <text x="85" y="200" font-weight="700">Franka Panda</text><text x="85" y="220">7 关节 · libfranka</text>
+          <text x="85" y="330" font-weight="700">AgileX PiperX</text><text x="85" y="350">6 关节 · CAN</text>
+          <text x="300" y="70" font-weight="700">g1_dds_mqtt</text><text x="300" y="90">跳板机 · 只订阅</text>
+          <text x="300" y="200" font-weight="700">panda_franka_mqtt</text><text x="300" y="220">现用 MuJoCo 仿真</text>
+          <text x="300" y="330" font-weight="700">piperx_can_mqtt</text><text x="300" y="350">现用 MuJoCo 仿真</text>
+          <text x="515" y="195" font-weight="700">Mosquitto</text><text x="515" y="215">MQTT</text><text x="515" y="235">:11883</text>
+          <text x="715" y="68" font-weight="700">Telegraf</text><text x="715" y="86">批量入库</text>
+          <text x="930" y="60" font-weight="700">InfluxDB 2.x</text><text x="930" y="78">raw 保留 14 天</text><text x="930" y="96">phm_agg 永久</text>
+          <text x="930" y="190" font-weight="700" fill="#ff4f00">PHM worker</text><text x="930" y="208">ProgPy 热模型</text><text x="930" y="226">PyOD ECOD</text>
+          <text x="830" y="333" font-weight="700" font-size="15">Eclipse Ditto 数字孪生</text><text x="830" y="355">WoT Thing Model 校验 · 每个关节一个 Feature</text>
+          <text x="1125" y="64" font-weight="700">Grafana</text><text x="1125" y="84">4 个看板</text>
+          <text x="1125" y="334" font-weight="700">Ditto UI</text><text x="1125" y="354">孪生浏览</text>
+        </g>
+        <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+          <line x1="160" y1="75" x2="218" y2="75"/><line x1="160" y1="205" x2="218" y2="205"/><line x1="160" y1="335" x2="218" y2="335"/>
+          <path d="M380 75 L420 75 L420 175 L448 175"/><line x1="380" y1="205" x2="448" y2="205"/><path d="M380 335 L420 335 L420 235 L448 235"/>
+          <path d="M580 170 L615 170 L615 70 L648 70"/><line x1="780" y1="70" x2="848" y2="70"/>
+          <path d="M580 240 L615 240 L615 330 L648 330"/>
+          <line x1="1010" y1="70" x2="1058" y2="70"/><line x1="1010" y1="340" x2="1058" y2="340"/>
+        </g>
+        <g stroke="#ff4f00" stroke-width="2" fill="none" marker-end="url(#aho)">
+          <line x1="930" y1="110" x2="930" y2="158"/><line x1="930" y1="240" x2="930" y2="298"/>
+        </g>
+        <g fill="currentColor" font-size="12" text-anchor="middle">
+          <text x="615" y="135">phm/raw/#</text><text x="615" y="150">~1 kHz 原始</text>
+          <text x="615" y="275">phm/state/#</text><text x="615" y="290">5 Hz 状态</text>
+        </g>
+        <g fill="#ff4f00" font-size="12">
+          <text x="938" y="138">30 s 聚合</text><text x="938" y="275">每 120 s 写回 phm 分组</text>
+        </g>
+      </svg>
+      <figcaption>双速率拆分：高频原始数据进时序库，低频状态进孪生；InfluxDB 的 tag <code>thing_id</code>/<code>feature_id</code> 与 Ditto ID 完全一致，所以两边可以按同一个 ID 关联。橙色是 PHM 评估回路。G1 适配器跑在跳板机上，经 WiFi 上行到 DGX。</figcaption>
+    </figure>
+  </div>
+</header>
+
+<section class="band" id="road" style="background:var(--card)">
+  <div class="in">
+    <h2>路线图：P1、P3 的主体已完成，P2 卡在真机接入</h2>
+    <div class="road" id="roadList"></div>
+  </div>
+</section>
+
+<section class="band" id="types">
+  <div class="in">
+    <h2>类型复用：3 种部件类型组合出 3 台机器人</h2>
+    <figure class="diagram" style="margin-top:0">
+      <svg viewBox="0 0 1000 300" role="img" aria-label="WoT Thing Model 三层：基础类型 monitored-component 被三种部件类型继承；三种部件类型被三个资产模型组合，G1 用 29 个旋转关节加电池加控制器，Panda 用 7 个关节加控制器，PiperX 用 6 个关节加控制器。" font-family="Geist, 'Noto Sans SC', sans-serif" font-size="13">
+        <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <g fill="currentColor" font-size="12" text-anchor="start"><text x="0" y="40">L0 基础</text><text x="0" y="150">L1 部件</text><text x="0" y="260">L2 资产</text></g>
+        <g fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="380" y="15" width="300" height="50" stroke="#ff4f00" stroke-width="2.5"/>
+          <rect x="120" y="125" width="230" height="50"/><rect x="410" y="125" width="180" height="50"/><rect x="650" y="125" width="180" height="50"/>
+          <rect x="120" y="235" width="250" height="50"/><rect x="420" y="235" width="200" height="50"/><rect x="670" y="235" width="200" height="50"/>
+        </g>
+        <g fill="currentColor" text-anchor="middle">
+          <text x="530" y="38" font-weight="700">monitored-component</text><text x="530" y="56" font-size="12">healthIndex · anomalyScore · rulHours · condition</text>
+          <text x="235" y="148" font-weight="700">rotating-actuator</text><text x="235" y="165" font-size="12">位置 速度 力矩 电流 温度</text>
+          <text x="500" y="148" font-weight="700">battery-pack</text><text x="500" y="165" font-size="12">SOC SOH 电芯电压</text>
+          <text x="740" y="148" font-weight="700">controller</text><text x="740" y="165" font-size="12">模式 故障码 版本</text>
+          <text x="245" y="258" font-weight="700">G1 29dof</text><text x="245" y="275" font-size="12">29 关节 + 电池 + 控制器</text>
+          <text x="520" y="258" font-weight="700">Franka Panda</text><text x="520" y="275" font-size="12">7 关节 + 控制器</text>
+          <text x="770" y="258" font-weight="700">PiperX</text><text x="770" y="275" font-size="12">6 关节 + 控制器</text>
+        </g>
+        <g stroke="currentColor" stroke-width="1.3" fill="none" marker-end="url(#ah2)">
+          <line x1="440" y1="65" x2="260" y2="123"/><line x1="510" y1="65" x2="500" y2="123"/><line x1="600" y1="65" x2="730" y2="123"/>
+          <line x1="235" y1="175" x2="240" y2="233"/><line x1="260" y1="175" x2="500" y2="233"/><line x1="290" y1="175" x2="740" y2="233"/>
+          <line x1="480" y1="175" x2="290" y2="233"/>
+          <line x1="700" y1="175" x2="330" y2="233"/><line x1="730" y1="175" x2="560" y2="233"/><line x1="760" y1="175" x2="790" y2="233"/>
+        </g>
+        <g fill="currentColor" font-size="12"><text x="880" y="95">tm:extends 继承</text><text x="880" y="210">tm:submodel 组合</text></g>
+      </svg>
+      <figcaption>类型是 W3C WoT Thing Model，由 Ditto 原生解析并在写入时校验。厂商差异只通过 <code>tm:optional</code> 表达，例如 Franka FCI 不提供关节温度，Panda 的关节就不带温度字段。加入 PiperX 时，核心代码（TM、Ditto/Telegraf 配置、provision 脚本）改动 0 行。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="preview" style="background:var(--card)">
+  <div class="in">
+    <h2>不接真机现在能看什么</h2>
+    <p>Panda 和 PiperX 由 MuJoCo 仿真持续产生数据，PiperX joint2 按 UTC 24 小时周期注入磨损：北京时间 08:00 归零，约 11:30 进入 watch，约 22:30 到 fault。不同时间打开看到的状态不同。以下地址只能在 DGX 本机浏览器打开，Grafana 和 Ditto UI 都用 admin 登录。</p>
+    <div class="grid2" id="cards"></div>
+    <h3 style="margin-top:26px">建议演示顺序</h3>
+    <p>Fleet Overview 看全局 → Health per Robot 选 piperx-001，看 joint2 从 normal 升到 alert → Ditto UI 打开同一个关节，看写回的 <code>phm</code> 结果。数据 → 孪生 → 健康评估 → 预警，一条链路走完。</p>
+  </div>
+</section>
+
+<section class="band" id="glue">
+  <div class="in">
+    <h2>胶水代码：每块都在 300 行上限以内，全部公开登记</h2>
+    <p class="note">完整登记表在 <code>stack/README.md</code>。橙色为最接近上限的一块。</p>
+    <div class="bars" id="bars"></div>
+  </div>
+</section>
+
+<section class="band" id="todo" style="background:var(--card)">
+  <div class="in">
+    <h2>待人工：都需要现场或决策，代码侧已就绪</h2>
+    <ol class="todo" id="todoList"></ol>
+  </div>
+</section>
+
+<section class="band" id="risk">
+  <div class="in">
+    <h2>对外交付前要过法务</h2>
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>组件</th><th>许可证</th><th>影响</th></tr></thead>
+      <tbody id="lic"></tbody>
+    </table>
+    </div>
+    <h3 style="margin-top:26px">已知局限</h3>
+    <ul id="lims"></ul>
+    <footer style="margin-top:30px">详细记录：<code>planning/HANDOFF.md</code>、<code>planning/p3-phm.md</code>、<code>planning/type-design.md</code>、<code>stack/README.md</code>。</footer>
+  </div>
+</section>
+
+<script>
+{
+const road=[
+ {t:'P0',n:'选型冻结',p:100,c:'done',s:'完成',d:['主干 Eclipse Ditto 3.9.9，类型用 W3C WoT Thing Model','时序库 InfluxDB 2.x，部署 docker-compose']},
+ {t:'P1',n:'单机打通',p:90,c:'part',s:'完成，G1 关节数据停发待现场确认',d:['中心服务栈 13 个容器连续运行','G1 29 自由度：TM、孪生、适配器、真机上行均已打通，入库率 99.5–100%','G1 rt/lowstate 自 11 月下旬起 0 Hz，电池和主板数据正常']},
+ {t:'P2',n:'类型复用',p:60,c:'part',s:'仿真已通，真机未接',d:['Panda、PiperX 的适配器、TM、孪生全部建好','MuJoCo 仿真：Panda ~990 Hz、PiperX ~195 Hz 持续入库','缺：两台真机的接入方式']},
+ {t:'P3',n:'PHM 链路',p:85,c:'part',s:'主体完成，阈值待真机数据',d:['ProgPy 热模型 + PyOD ECOD，每 120 s 评估 42 个关节并写回孪生','检出验证：仿真磨损 +3.5 h 报 watch，5 个对照关节 0 误报','严重度分级：driftSigma ≥ 10 报 alert，比 fault 早 3 h']},
+ {t:'P4',n:'核电演示',p:0,c:'off',s:'已取消（项目只做机器人）',d:[]},
+ {t:'P5',n:'加固',p:70,c:'part',s:'离线部署 + SBOM 完成，审计未做',d:['断网环境安装已验证（Docker-in-Docker，--network none）','Grafana、ditto-ui 已修补 CVE']}
+];
+document.getElementById('roadList').innerHTML=road.map(r=>`<div class="step ${r.c}"><div class="tag">${r.t}</div><div><h3>${r.n} <span class="state">· ${r.s}</span></h3><div class="meter"><i style="width:${r.p}%"></i></div>${r.d.length?`<ul>${r.d.map(x=>`<li>${x}</li>`).join('')}</ul>`:''}</div></div>`).join('');
+
+const cards=[
+ {n:'PHM Fleet Overview',u:'http://127.0.0.1:13000/d/phm-fleet',w:'三台机器人所有关节的健康状态一屏总览。',pick:1},
+ {n:'PHM Health per Robot',u:'http://127.0.0.1:13000/d/phm-g1-health',w:'单台机器人每个关节的健康指数、异常分、driftSigma 和事件记录；左上角切换机器人，选 piperx-001 最直观。'},
+ {n:'Component Trends',u:'http://127.0.0.1:13000/d/phm-component-trends',w:'任选机器人、关节、字段看原始曲线，例如 Panda 1 kHz 的位置和力矩。'},
+ {n:'G1 Thermal & Battery',u:'http://127.0.0.1:13000/d/phm-g1-thermal-battery',w:'G1 电池部分有实时数据；关节温度部分要等 G1 恢复。'},
+ {n:'Ditto 孪生 UI',u:'http://127.0.0.1:18080/ui/',w:'浏览三个孪生：每个关节是一个 Feature，分 status / configuration / phm 三组，并能看到引用的类型模型继承链。'}
+];
+document.getElementById('cards').innerHTML=cards.map(c=>`<div class="card${c.pick?' pick':''}"><h3>${c.n}</h3><div class="url"><a href="${c.u}">${c.u}</a></div><div class="why">${c.w}</div></div>`).join('');
+
+const glue=[['phm/phm_worker.py',300],['adapters/piperx_can_mqtt.py',267],['adapters/panda_franka_mqtt.py',248],['offline/bundle.sh',201],['adapters/g1_dds_mqtt.py',167],['offline/licence_summary.py',133],['offline/install.sh',100],['adapters/mujoco_sim.py',87],['phm/thermal_model.py',73],['scripts/provision.sh',59],['offline/sbom.sh',48],['offline/test/offline-proof.sh',45],['scripts/init-env.sh',31],['scripts/smoke-test.sh',27]];
+document.getElementById('bars').innerHTML=glue.map(([f,n])=>`<div class="bar"><code>${f}</code><div class="t"><i class="${n>=300?'hi':''}" style="width:${n/3}%"></i></div><span class="n">${n}</span></div>`).join('');
+
+const todo=[
+ ['到现场确认 G1 状态','rt/lowstate 停发但适配器和链路正常；恢复后数据自动入库，需复查每关节每分钟约 6.2 万条。'],
+ ['提供 Panda / PiperX 真机接入方式','连在哪台机器、控制柜 IP 或 CAN 口名；同时读取 Franka 系统版本、PiperX 固件版本。'],
+ ['确认 G1 关节过温限值','maxTemperature 现为占位 80 °C，影响剩余寿命（rulHours）计算。'],
+ ['决定是否部署 Atlas CMMS','工单系统，AGPL 许可证，目前只做了评估。'],
+ ['跳板机改有线（可选）','G1 经 WiFi 上行，余量约 0.7 MB/s，再加机器人或字段需改有线。']
+];
+document.getElementById('todoList').innerHTML=todo.map(([a,b])=>`<li><b>${a}</b><span>${b}</span></li>`).join('');
+
+const lic=[['Grafana','AGPL-3.0','修改后对外提供服务需开源'],['MongoDB 7.0','SSPL-1.0（非 OSI）','Ditto 的存储层'],['ProgPy','NOSA 1.3（NASA）','PHM 热模型'],['Atlas CMMS','AGPL','未部署'],['Eclipse Ditto','EPL-2.0','主干，弱 copyleft']];
+document.getElementById('lic').innerHTML=lic.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('');
+
+const lims=['G1 关节 ratedTorque 暂用 URDF 的峰值 effort，不是额定值；两路温度的含义未经宇树文档确认','Panda、PiperX 适配器的字段映射依据 SDK 源码和文档，未在真机核对','Telegraf 用内存缓冲：InfluxDB 停机超过约 100 s 会丢原始数据','MQTT ACL、Grafana 视觉效果、整机重启后自启未实测','G1 主控固件版本无法读取（无宇树 App），不阻塞开发'];
+document.getElementById('lims').innerHTML=lims.map(x=>`<li>${x}</li>`).join('');
+}
+</script>
+</body>
+</html>
