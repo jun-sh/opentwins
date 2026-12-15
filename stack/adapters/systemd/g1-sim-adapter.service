@@ -1,0 +1,14 @@
+[Unit]
+Description=Unitree G1 29-DoF MuJoCo simulation to MQTT adapter (sim backend, demo data, twin lab.robots:g1-sim-001, left knee wear injected, 24 h wear cycle)
+After=network-online.target
+
+[Service]
+# OPENTWINS_STACK, MENAGERIE_DIR and MQTT_EDGE_PASSWORD (file mode 600)
+EnvironmentFile=%h/.config/phm-sim/env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 ${OPENTWINS_STACK}/adapters/g1_dds_mqtt.py --backend sim --thing lab.robots:g1-sim-001 --sim-wear-cycle-h 24 --sim-wear left_knee_joint=2
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

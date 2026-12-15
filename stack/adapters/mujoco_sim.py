@@ -1,4 +1,4 @@
-"""MuJoCo arm simulator for the adapters' `--backend sim` (MuJoCo Menagerie MJCF, wall-clock real time).
+"""MuJoCo robot simulator for the adapters' `--backend sim` (MuJoCo Menagerie MJCF, wall-clock real time).
 
 Joints follow a smooth periodic trajectory under the model's own position servos, so velocities and
 torques come from real rigid-body dynamics (gravity, inertia, damping). On top: a first-order thermal
@@ -25,6 +25,10 @@ class ArmSim:
         d = self.d = mujoco.MjData(m)
         if m.nkey:
             mujoco.mj_resetDataKeyframe(m, d, 0)  # Menagerie 'home' pose and servo targets
+        # Floating-base robots (G1) are hung in the air: base pose pinned every step, contacts off.
+        self.base = d.qpos[:7].copy() if m.njnt and m.jnt_type[0] == mujoco.mjtJoint.mjJNT_FREE else None
+        if self.base is not None:
+            m.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_CONTACT
         jid = [m.joint(n).id for n in joints]
         self.dof = np.array([m.jnt_dofadr[j] for j in jid])
         self.qadr = np.array([m.jnt_qposadr[j] for j in jid])
@@ -60,6 +64,8 @@ class ArmSim:
             s = np.sin(2 * math.pi * self.freq * self.t + self.phase)
             ramp = min(1.0, self.t / 10)  # start from home without a step in the servo target
             d.ctrl[self.act] = self.home + ramp * self.amp * np.clip(1.25 * s, -1, 1)
+            if self.base is not None:
+                d.qpos[:7], d.qvel[:6] = self.base, 0
             mujoco.mj_step(m, d)
         load = (self.tau() / self.tau_rated) ** 2
         a_w, a_d = 1 - math.exp(-n * DT / self.tc_w), 1 - math.exp(-n * DT / self.tc_d)
