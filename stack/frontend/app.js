@@ -115,7 +115,7 @@ function renderHeader() {
   $('counts').innerHTML = ['fault', 'alert', 'watch', 'normal', 'stale', 'none'].filter((c) => n[c])
     .map((c) => `<span class="pill ${c}">${n[c]} ${c === 'none' ? 'not assessed' : c}</span>`).join('');
   const b = state.features.battery?.properties?.status, c = state.features.controller?.properties?.status;
-  $('meta').textContent = [b && `Battery ${fmt(b.soc, 0)} % · ${fmt(b.voltage, 1)} V`, c?.mode && `Mode ${c.mode}`].filter(Boolean).join('   ');
+  $('meta').textContent = [b?.voltage > 0 && `Battery ${fmt(b.soc, 0)} % · ${fmt(b.voltage, 1)} V`, c?.mode && `Mode ${c.mode}`].filter(Boolean).join('   ');
 }
 
 function renderList(force) {
