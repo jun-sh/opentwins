@@ -43,6 +43,13 @@
 
 ## 5. 下一步
 
+### G1 仿真 + 3D 前端（2026-12-15，分支 `feat/g1-sim-frontend`）
+- 总目标不变（机器人数字孪生 + PHM）。真机 G1 关节数据停发期间，用仿真跑通 G1 全链路，三个 G1 孪生共用同一个资产 TM（核心 TM 改动 0 行）：`g1-001` 真机、`g1-sim-001` MuJoCo、`g1-arena-001` Isaac Lab-Arena。
+- **MuJoCo（常驻）**：`g1_dds_mqtt.py --backend sim`（Menagerie `unitree_g1`，基座悬挂固定、关闭接触，500 Hz，带模拟 BMS）→ `lab.robots:g1-sim-001`。DGX 用户服务 `g1-sim-adapter`（已 enable），左膝 `left_knee_joint=2` 注入磨损、24 h 周期。实测 500 Hz、入库 100%。PHM worker 已加入该孪生，用固定基线，基线起点写为 2026-12-16 00:05 UTC（磨损归零之后），所以 ECOD/driftSigma 要到 12-16 02:07 UTC 之后才开始打分，之前只有热模型结果。**待复查**：12-16 之后左膝是否按预期报 watch/alert，`=2` 的磨损速率是否合适。
+- **3D 前端（常驻）**：http://127.0.0.1:18080/app/ ，静态页由 nginx 提供（`stack/frontend/`），页面内登录（Ditto API 账号），只读 Ditto API。机器人三维模型跟随孪生关节角，连杆按 `phm.condition` 着色，右侧关节列表 + 详情 + 60 s 趋势。模型文件由 `scripts/export-robot-model.py` 从 MJCF 导出到 `frontend/models/`（git 忽略，换机器要重新导出）。用 headless Chromium（playwright，swiftshader）验证过 G1 仿真、PiperX（joint2 alert 着色）、真机 G1（显示 stale）三种情况，控制台 0 报错。Claude 桌面端内置浏览器没有 WebGL，只能看到列表，看三维要用普通浏览器。 界面中英文可切换（`i18n.js`，默认跟随浏览器语言）；浏览器无 WebGL 时（如 Claude 桌面端内置浏览器）自动退回二维骨架视图，仍随动、着色、可点选（2026-12-16）。
+- **Isaac Lab-Arena（按需）**：`stack/adapters/g1_arena_mqtt.py` 回放 3090（10.10.61.210）上已有的 G1 仓库搬箱数据集（`galileo_g1_locomanip_pick_and_place`，全身控制器在环）→ `lab.robots:g1-arena-001`。脚本和启动器在 3090 的 `~/phm-adapter/`（`g1_arena_mqtt.py`、`run-arena.sh`，后者不在仓库里：它只是激活 Arena venv、读 `~/phm-adapter/env`、cd 到 `~/phm-adapter/arena-run` 后调用适配器）。运行：`ssh server@10.10.61.210 'cd ~/phm-adapter && nohup timeout 600 ./run-arena.sh --loop > arena-live.log 2>&1 < /dev/null &'`，启动约 60 s。实测：43 个关节的模型里 29 个机身关节全部匹配；一个回合 849 步，每关节入库 849 条（100%）；循环回放 5 个回合正常；前端实时显示正常。**局限**：只有约 22 Hz（标称 50 Hz，CPU 物理 + 头部相机渲染跑不到实时），时间戳是墙钟，所以速度与位置的时间导数不一致；运行时占 3090 约 4 GB 显存（那块卡上别人的 llama-server 占 11 GB）；温度是力矩² 热模型算的；未加入 PHM worker（按需运行，数据不连续）；前端里基座固定，行走时腿原地摆动。没有修改 Isaac 工作区的任何源码，但 Isaac 自己会往其 venv 里的 `isaacsim/kit/{logs,cache,data}` 写运行日志和缓存。
+- nginx 配置是单文件挂载：改 `ditto/nginx.conf` 后要 `docker-compose up -d --no-deps --force-recreate nginx`，`nginx -s reload` 读到的是旧文件。
+
 G1 29 自由度已打通（见 git log `feat/phm-p1-stack`）：TM、孪生 `lab.robots:g1-001`（31 个 Feature）、适配器 `stack/adapters/g1_dds_mqtt.py`（167 行，已登记；原始数据已压缩以适应跳板机 WiFi，入库 99.5–100%）、Grafana 面板 `G1 Thermal & Battery`、跳板机 systemd 常驻服务。
 
 **优先级建议**（不依赖人的工作已做完，以下都要人提供信息或到现场）：① 查明 G1 `rt/lowstate` 间歇停发（18:36、20:05 CST 各一次，BMS 正常），可能是有人在用或切了模式；② 提供 Panda、PiperX 真机接入方式（哪台机器、控制柜 IP / CAN 口），然后跑通两个适配器并记录采样率和丢包；③ 确认 G1 关节 `maxTemperature`（现为占位 80 °C）和 PHM 阈值；④ 决定是否部署 Atlas CMMS（AGPL）；⑤ P5 加固（离线部署、SBOM）可无人值守进行；⑥ 有条件时把跳板机改为有线连 DGX（WiFi 余量约 0.7 MB/s）。

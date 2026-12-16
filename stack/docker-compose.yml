@@ -119,6 +119,7 @@ services:
       - ./ditto/mime.types:/etc/nginx/mime.types:ro
       - ./secrets/nginx.htpasswd:/etc/nginx/nginx.htpasswd:ro
       - ./type-library:/usr/share/nginx/models:ro
+      - ./frontend:/usr/share/nginx/app:ro
     depends_on:
       - gateway
       - ditto-ui

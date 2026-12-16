@@ -7,7 +7,7 @@ All components are unmodified upstream images; this directory only holds configu
 |---|---|---|---|
 | mosquitto | eclipse-mosquitto 2.1.4 | `0.0.0.0:11883` | edge → centre MQTT (auth + ACL) |
 | Ditto (policies, things, things-search, connectivity, gateway, ui) + mongodb | eclipse/ditto 3.9.9, mongo 7.0.48 | — | twin state, WoT Type validation |
-| nginx | nginx 1.30.7 | `127.0.0.1:18080` | Ditto API/UI (`/api`, `/ui/`) + Type library (`/models/`) |
+| nginx | nginx 1.30.7 | `127.0.0.1:18080` | Ditto API/UI (`/api`, `/ui/`) + Type library (`/models/`) + 3D dashboard (`/app/`, static files from `frontend/`) |
 | influxdb | influxdb 2.10.1 | `127.0.0.1:18086` | raw high-rate history (bucket `raw`, `INFLUX_RAW_RETENTION`, default 14 d); PHM results and 30 s aggregates (bucket `phm_agg`, kept forever) |
 | telegraf | telegraf 1.40.3 | — | MQTT → InfluxDB, memory buffer |
 | grafana | grafana 12.4.15 | `127.0.0.1:13000` | dashboards (folder *PHM*) |
@@ -57,19 +57,56 @@ validates every write. Ditto blocks Thing Model downloads from private addresses
 | `scripts/smoke-test.sh` | 27 | end-to-end check |
 | `adapters/systemd/g1-adapter.service` | 15 | user unit for the adapter on the G1 jump host (config, not code) |
 | `adapters/systemd/{panda,piperx}-sim-adapter.service` | 15 each | user units for the two sim adapters on the DGX; read `~/.config/phm-sim/env` (`OPENTWINS_STACK`, `MENAGERIE_DIR`, `MQTT_EDGE_PASSWORD`, mode 600). PiPER unit injects wear on `joint2`, both use a 24 h wear cycle (config, not code) |
-| `adapters/g1_dds_mqtt.py` | 167 | G1 29-DoF DDS (`rt/lowstate`, `bmsstate`) → MQTT; subscribe-only. Run on the G1 jump host: `PYTHONPATH=<dir with paho> python g1_dds_mqtt.py --iface enp6s0 --mqtt-host <DGX>`; needs `MQTT_EDGE_PASSWORD`. Raw payload is compacted for the WiFi uplink: fast fields rounded, slow fields (voltage, temperatures, fault) only on change or every 100 ms |
+| `adapters/g1_dds_mqtt.py` | 216 | `--backend sim`: MuJoCo Menagerie `unitree_g1` via `mujoco_sim.py` (base hung in the air, contacts off, `--sim-hz` 500, fake BMS), publish to its own twin (`--thing lab.robots:g1-sim-001`), same wear options as the arm adapters. Default `--backend dds`: G1 29-DoF DDS (`rt/lowstate`, `bmsstate`) → MQTT; subscribe-only. Run on the G1 jump host: `PYTHONPATH=<dir with paho> python g1_dds_mqtt.py --iface enp6s0 --mqtt-host <DGX>`; needs `MQTT_EDGE_PASSWORD`. Raw payload is compacted for the WiFi uplink: fast fields rounded, slow fields (voltage, temperatures, fault) only on change or every 100 ms |
 | `phm/phm_worker.py` | 300 | P3 PHM worker, one loop over every robot in `PHM_THING_IDS` (joint Features `*_joint` or `jointN`): InfluxDB `phm_agg` 30 s aggregates → PyOD ECOD `anomalyScore` + ProgPy thermal `rulHours` → Ditto `phm` (HTTP merge patch), InfluxDB `phm_agg` `phm` and `event_frame`, Ditto `conditionChanged` event; marks joints without fresh data `stale`; robots without joint temperatures (Franka FCI) get anomaly only, `rulHours` -1; robots in `PHM_FIXED_BASELINE` are scored against a fixed known-good period (`phm_baseline`), others against the last 6 h; `driftSigma` (largest shift of a recent median from the baseline, in baseline sigmas, InfluxDB only) grades severity, alert at `PHM_ALERT_DRIFT` (10); 2-cycle raise / 0.8 clear hysteresis; `phm_worker.py <ISO time>...` replays history read-only. See `../planning/p3-phm.md` |
 | `phm/thermal_model.py` | 73 | ProgPy `PrognosticsModel`: first-order joint thermal model, parameter fit, time to `maxTemperature` |
 | `phm/Dockerfile`, `phm/docker-compose.yml` | 34 | worker image and its own compose project `phm-analytics` (config, not code) |
 | `adapters/panda_franka_mqtt.py` | 248 | Franka Panda/FR3 libfranka `RobotState` (`read_once()` loop, ~1 kHz) → MQTT; read-only, never commands motion. `--backend pylibfranka` (FR3, system ≥ 5), `panda_py` (Panda, system 4.x), `sim` (MuJoCo Menagerie `franka_emika_panda` via `mujoco_sim.py`), `fake` (offline test). `python panda_franka_mqtt.py --backend <b> --robot-ip <FCI ip> --mqtt-host <DGX>`; needs `MQTT_EDGE_PASSWORD`. Not yet run on the real robot |
 | `adapters/piperx_can_mqtt.py` | 267 | AgileX PiPER / PiPER X `piper_sdk` (SocketCAN) feedback → MQTT; read-only, never sends enable/mode/motion frames. `--backend sdk --sdk-version V3` (firmware ≥ 1.8-8; else V2), `sim` (MuJoCo Menagerie `agilex_piper`) or `fake`. `faultCode` = `foc_status` fault flags (bit 6, driver enabled, is a state and stays 0). `python piperx_can_mqtt.py --can can0 --mqtt-host <DGX>`; needs `MQTT_EDGE_PASSWORD`. Not yet run on the real arm |
-| `adapters/mujoco_sim.py` | 87 | `--backend sim` for the Panda and PiPER adapters: Menagerie MJCF under its own position servos on a smooth pick-and-place-like trajectory (gravity carried by the drives), real-time; first-order winding/driver thermal model from torque², sensor noise, `--sim-wear JOINT=RATE` adds damping and friction per hour so PHM has a degradation to detect; `--sim-wear-cycle-h N` makes wear follow the UTC wall clock in N h cycles (survives restarts, resets each cycle). Needs `pip install mujoco` and a Menagerie checkout (`git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie && git -C mujoco_menagerie sparse-checkout set franka_emika_panda agilex_piper`; `--menagerie` or `MENAGERIE_DIR`). Demo data only |
+| `adapters/g1_arena_mqtt.py` | 169 | Isaac Lab-Arena G1 loco-manipulation replay (whole-body controller in the loop, 50 Hz) → MQTT, twin `lab.robots:g1-arena-001`; joint temperatures from the same torque² thermal model as `mujoco_sim.py`. Runs on demand inside the Arena venv on the GPU host, started from its own directory (never writes into the Isaac workspace); see the file header. Demo data only |
+| `scripts/export-robot-model.py` | 62 | MJCF → `frontend/models/<name>/model.json` + `model.bin` (body tree, hinge joints, visual meshes) for the 3D dashboard |
+| `frontend/app.js`, `robot3d.js`, `i18n.js`, `index.html` | 205 + 184 + 46 + 77 | 3D dashboard at `/app/`: see *3D dashboard* below |
+| `adapters/mujoco_sim.py` | 93 | `--backend sim` for the G1, Panda and PiPER adapters (a floating base is pinned): Menagerie MJCF under its own position servos on a smooth pick-and-place-like trajectory (gravity carried by the drives), real-time; first-order winding/driver thermal model from torque², sensor noise, `--sim-wear JOINT=RATE` adds damping and friction per hour so PHM has a degradation to detect; `--sim-wear-cycle-h N` makes wear follow the UTC wall clock in N h cycles (survives restarts, resets each cycle). Needs `pip install mujoco` and a Menagerie checkout (`git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie && git -C mujoco_menagerie sparse-checkout set franka_emika_panda agilex_piper`; `--menagerie` or `MENAGERIE_DIR`). Demo data only |
 | `offline/bundle.sh` | 201 | P5: `lock` pins images by registry digest + Python artifacts by sha256; `build` vendors wheels, builds custom images with `--network none`, `docker save`s, runs SBOM, writes versioned tarball + `SHA256SUMS` |
 | `offline/install.sh` | 100 | P5: air-gapped install from an extracted bundle (checksums, `docker load`, image-ID check, init-env, 2 projects up with offline overlays, health wait, provision, smoke test; `--rebuild` rebuilds custom images offline) |
 | `offline/sbom.sh` | 48 | P5: Syft CycloneDX SBOM per image (+ Python-only SBOM for custom images), Grype vulnerability JSON + summary |
 | `offline/licence_summary.py` | 133 | P5: licence classes from the SBOMs + curated `components.json`; flags AGPL/SSPL/NOSA/non-OSI/unknown |
 | `offline/test/offline-proof.sh`, `Dockerfile.harness` | 45 | P5 test only: installs a bundle in a throwaway Docker-in-Docker with `--network none` and checks health, smoke test, InfluxDB buckets/retention and downsample task |
 | `offline/docker/*.Dockerfile`, `offline/compose/*.offline.yml` | 62 | P5 config: offline twin of `phm/Dockerfile` (wheels only, `--require-hashes`; keep in sync) and `pull_policy: never` overlays |
+
+## 3D dashboard (`frontend/`, http://127.0.0.1:18080/app/)
+
+A static page served by the stack's nginx. It only reads the Ditto HTTP API (it asks for the `/api` login and
+keeps it in `sessionStorage`): the robot model follows `status.position` of each joint Feature (polled every
+250 ms), links are coloured by `phm.condition` (watch / alert / fault), the list and the detail panel show health
+index, anomaly score, RUL and a 60 s in-browser trend; history stays in Grafana. A joint whose values have not
+changed for 10 s is shown as `stale`. Any twin in namespace `lab.robots` whose asset TM is mapped in `app.js`
+(`MODELS`) to an exported model appears in the selector.
+
+```bash
+# once per robot model (output is git-ignored; needs `pip install mujoco` and a Menagerie checkout)
+M=~/models/mujoco_menagerie
+scripts/export-robot-model.py $M/unitree_g1/g1.xml              frontend/models/g1
+scripts/export-robot-model.py $M/franka_emika_panda/panda.xml   frontend/models/panda
+scripts/export-robot-model.py $M/agilex_piper/piper.xml         frontend/models/piperx
+```
+
+- `frontend/vendor/`: three.js 0.160.0 (`three.module.min.js`, `OrbitControls.js`, MIT, from the npm package,
+  checksums in `SHA256SUMS`), vendored so the page works air-gapped.
+- Limits: the base is drawn fixed (the TM has no base pose, so a walking Arena G1 moves its legs in place);
+  needs WebGL for the meshes (without it the same kinematic tree is drawn as a 2D skeleton that still follows
+  the twin, takes condition colours and can be clicked); the exported models are not part of the offline
+  bundle yet; the UI has a Chinese / English switch (`i18n.js`, browser language by default).
+
+### G1 simulation sources
+
+| Twin | Source | Runs |
+|---|---|---|
+| `lab.robots:g1-sim-001` | MuJoCo, `g1_dds_mqtt.py --backend sim` | always, DGX user service `g1-sim-adapter` (left knee wear, 24 h cycle) |
+| `lab.robots:g1-arena-001` | Isaac Lab-Arena replay, `g1_arena_mqtt.py` | on demand on the GPU host; about 22 Hz there (env nominal 50 Hz: CPU physics plus the head camera run below real time), timestamps are wall clock; no battery; not in `PHM_THING_IDS` |
+| `lab.robots:g1-001` | real robot, `g1_dds_mqtt.py` | jump-host user service `g1-adapter` |
+
+All three use the unchanged asset TM `humanoid-unitree-g1-29dof-1.0.0`.
 
 ## P5 offline deployment and SBOM (`offline/`)
 
