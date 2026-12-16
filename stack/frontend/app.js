@@ -2,22 +2,27 @@
 // in the page and kept in sessionStorage): twin state is polled, the 3D model follows `status.position`, links are coloured by
 // `phm.condition`. History stays in Grafana; the short trends here are a rolling in-browser buffer.
 import { Robot3D } from './robot3d.js';
+import { t, lang, setLang } from './i18n.js';
 
 const POLL_MS = 250, STALE_S = 10, WINDOW_S = 60;
 const MODELS = [['humanoid-unitree-g1', 'g1'], ['arm-franka-panda', 'panda'], ['arm-agilex-piperx', 'piperx']];
-const TRENDS = [['position', 'Position', 'rad'], ['torque', 'Torque', 'N·m'], ['windingTemperature', 'Winding temp', '°C']];
+const TRENDS = [['position', 'rad'], ['torque', 'N·m'], ['windingTemperature', '°C']];
 const LEVEL = { normal: 0, watch: 1, alert: 2, fault: 3 };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const fmt = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '–');
 
 const state = { thing: null, joint: null, features: {}, buf: {}, seen: {}, lastList: 0 };
-let view;
-try {
-  view = new Robot3D($('view'), (j) => select(j));
-} catch (e) {   // no WebGL (remote desktop, software rendering): lists, states and trends still work
-  view = { load: async () => { throw new Error('this browser has no WebGL'); }, setPose() {}, setConditions() {}, select() {} };
+const view = new Robot3D($('view'), (j) => select(j));   // draws a skeleton when the browser has no WebGL
+
+function relabel() {          // everything app.js renders itself; data-t elements are handled by setLang
+  $('hint').textContent = t(view.flat ? 'hint2d' : 'hint');
+  renderHeader();
+  renderList(true);
+  renderDetail(true);
 }
+$('lang').value = lang;
+$('lang').onchange = (e) => { setLang(e.target.value); relabel(); };
 
 let auth = sessionStorage.getItem('phm-auth');   // "Basic ..." for this tab only
 
@@ -36,7 +41,7 @@ $('login').onsubmit = (e) => {
     $('login').hidden = true;
     $('pass').value = '';
     loadThings();
-  }).catch((err) => { $('lerr').textContent = err.message === 'sign in required' ? 'Wrong user name or password.' : err.message; });
+  }).catch((err) => { $('lerr').textContent = err.message === 'sign in required' ? t('wrong') : err.message; });
 };
 
 const jointNames = () => Object.keys(state.features).filter((f) => state.features[f].properties?.status?.position !== undefined
@@ -58,17 +63,17 @@ async function loadThings() {
 
 async function openThing() {
   const opt = $('thing').selectedOptions[0];
-  if (!opt) { $('msg').textContent = 'No twins found in namespace lab.robots.'; return; }
+  if (!opt) { $('msg').textContent = t('noTwins'); return; }
   Object.assign(state, { thing: opt.value, joint: null, features: {}, buf: {}, seen: {} });
   location.hash = encodeURIComponent(opt.value);
   const model = (MODELS.find(([k]) => opt.dataset.def.includes(k)) || [])[1];
-  $('msg').textContent = 'Loading 3D model…';
+  $('msg').textContent = t('loading');
   try {
-    if (!model) throw new Error(`no 3D model mapped for ${opt.dataset.def}`);
+    if (!model) throw new Error(t('noModel', opt.dataset.def));
     await view.load(model);
     $('msg').textContent = '';
   } catch (e) {
-    $('msg').textContent = `3D view unavailable: ${e.message}. Model files come from scripts/export-robot-model.py (stack/README.md).`;
+    $('msg').textContent = t('no3d', e.message);
   }
   renderList(true);
   renderDetail();
@@ -78,9 +83,9 @@ async function poll() {
   const id = state.thing;
   if (!id) return;
   try {
-    const t = await api(`things/${encodeURIComponent(id)}?fields=features`);
+    const twin = await api(`things/${encodeURIComponent(id)}?fields=features`);
     if (id !== state.thing) return;
-    state.features = t.features || {};
+    state.features = twin.features || {};
     const now = Date.now() / 1000, pose = {}, conds = {};
     for (const f of jointNames()) {
       const s = state.features[f].properties?.status || {};
@@ -98,13 +103,13 @@ async function poll() {
     view.setConditions(conds);
     const live = $('live');
     const up = jointNames().some(fresh);
-    live.textContent = up ? 'live' : 'no joint data';
+    live.textContent = t(up ? 'live' : 'nodata');
     live.className = `pill ${up ? 'normal' : 'stale'}`;
     renderHeader();
     if (Date.now() - state.lastList > 1000) renderList(false);
     renderDetail();
   } catch (e) {
-    $('live').textContent = e.message.slice(0, 60);
+    $('live').textContent = e.message === 'sign in required' ? t('signin') : e.message.slice(0, 60);
     $('live').className = 'pill fault';
   }
 }
@@ -113,9 +118,9 @@ function renderHeader() {
   const n = {};
   for (const f of jointNames()) n[cond(f)] = (n[cond(f)] || 0) + 1;
   $('counts').innerHTML = ['fault', 'alert', 'watch', 'normal', 'stale', 'none'].filter((c) => n[c])
-    .map((c) => `<span class="pill ${c}">${n[c]} ${c === 'none' ? 'not assessed' : c}</span>`).join('');
+    .map((c) => `<span class="pill ${c}">${n[c]} ${t(c)}</span>`).join('');
   const b = state.features.battery?.properties?.status, c = state.features.controller?.properties?.status;
-  $('meta').textContent = [b?.voltage > 0 && `Battery ${fmt(b.soc, 0)} % · ${fmt(b.voltage, 1)} V`, c?.mode && `Mode ${c.mode}`].filter(Boolean).join('   ');
+  $('meta').textContent = [b?.voltage > 0 && `${t('battery')} ${fmt(b.soc, 0)} % · ${fmt(b.voltage, 1)} V`, c?.mode && `${t('mode')} ${c.mode}`].filter(Boolean).join('   ');
 }
 
 function renderList(force) {
@@ -124,7 +129,7 @@ function renderList(force) {
   names.sort((a, b) => (LEVEL[cond(b)] || 0) - (LEVEL[cond(a)] || 0));   // worst first, stable within a level
   if (force || list.dataset.key !== names.join()) {
     list.dataset.key = names.join();
-    list.innerHTML = '<div class="row head"><span>Joint</span><span>Health</span><span class="num">°C</span><span>State</span></div>'
+    list.innerHTML = `<div class="row head"><span>${t('joint')}</span><span>${t('health')}</span><span class="num">°C</span><span>${t('state')}</span></div>`
       + names.map((f) => `<button class="row" data-j="${esc(f)}"><span class="n"></span><span class="hb"><i></i></span><span class="num"></span><span class="pill"></span></button>`).join('');
     list.onclick = (e) => { const r = e.target.closest('[data-j]'); if (r) select(r.dataset.j); };
   }
@@ -134,7 +139,7 @@ function renderList(force) {
     row.children[0].textContent = f;
     row.children[1].firstChild.style.width = `${Math.max(0, Math.min(1, p.phm?.healthIndex ?? 0)) * 100}%`;
     row.children[2].textContent = fmt(p.status?.windingTemperature, 1);
-    row.children[3].textContent = c === 'none' ? 'n/a' : c;
+    row.children[3].textContent = t(c === 'none' ? 'na' : c);
     row.children[3].className = `pill ${c}`;
   }
 }
@@ -149,23 +154,23 @@ function select(j) {
 
 function renderDetail(rebuild) {
   const d = $('detail'), f = state.joint;
-  if (!f) { d.innerHTML = '<span style="color:var(--mute)">Select a joint in the list or on the model.</span>'; d.dataset.j = ''; return; }
+  if (!f) { d.innerHTML = `<span style="color:var(--mute)">${t('pick')}</span>`; d.dataset.j = ''; return; }
   if (rebuild || d.dataset.j !== f) {
     d.dataset.j = f;
     const g = `http://${location.hostname}:13000/d/phm-g1-health?var-thing_id=${encodeURIComponent(state.thing)}`;
     d.innerHTML = `<h2><span id="dn"></span><span id="dc" class="pill"></span></h2><dl id="dv"></dl>`
-      + TRENDS.map(([k, label, u]) => `<div class="spark"><span>${label}<br><b id="sv-${k}"></b> ${u}</span><canvas id="sp-${k}"></canvas></div>`).join('')
-      + `<p style="margin:10px 0 0"><a href="${esc(g)}" target="_blank" rel="noopener">History in Grafana</a> · last ${WINDOW_S} s shown here</p>`;
+      + TRENDS.map(([k, u]) => `<div class="spark"><span>${t(k)}<br><b id="sv-${k}"></b> ${u}</span><canvas id="sp-${k}"></canvas></div>`).join('')
+      + `<p style="margin:10px 0 0"><a href="${esc(g)}" target="_blank" rel="noopener">${t('grafana')}</a> · ${t('last', WINDOW_S)}</p>`;
   }
   const p = state.features[f]?.properties || {}, s = p.status || {}, h = p.phm || {}, c = cond(f);
   $('dn').textContent = f;
-  $('dc').textContent = c === 'none' ? 'not assessed' : c;
+  $('dc').textContent = t(c);
   $('dc').className = `pill ${c}`;
-  const rows = [['Health index', fmt(h.healthIndex)], ['Anomaly score', fmt(h.anomalyScore)],
-    ['RUL', h.rulHours >= 0 ? `${fmt(h.rulHours, 1)} h` : 'not estimated'], ['Velocity', `${fmt(s.velocity, 3)} rad/s`],
-    ['Driver temp', `${fmt(s.driverTemperature, 1)} °C`], ['Rated torque', `${fmt(p.configuration?.ratedTorque, 0)} N·m`],
-    ['Fault code', s.faultCode ?? '–'], ['Assessed', h.lastAssessedAt ? new Date(h.lastAssessedAt).toLocaleTimeString() : '–'], ['Model', h.modelRef || '–']];
-  $('dv').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  const rows = [['hi', fmt(h.healthIndex)], ['score', fmt(h.anomalyScore)],
+    ['rul', h.rulHours >= 0 ? `${fmt(h.rulHours, 1)} h` : t('notEst')], ['vel', `${fmt(s.velocity, 3)} rad/s`],
+    ['drv', `${fmt(s.driverTemperature, 1)} °C`], ['rated', `${fmt(p.configuration?.ratedTorque, 0)} N·m`],
+    ['faultCode', s.faultCode ?? '–'], ['assessed', h.lastAssessedAt ? new Date(h.lastAssessedAt).toLocaleTimeString() : '–'], ['model', h.modelRef || '–']];
+  $('dv').innerHTML = rows.map(([k, v]) => `<div><dt>${t(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
   TRENDS.forEach(([k], i) => {
     $(`sv-${k}`).textContent = fmt(s[k], k === 'position' ? 3 : 2);
     spark($(`sp-${k}`), (state.buf[f] || []).map((r) => [r[0], r[i + 1]]).filter((r) => Number.isFinite(r[1])));
@@ -194,5 +199,7 @@ function spark(cv, pts) {
   g.fillText(lo.toFixed(2), 3, h - 3);
 }
 
-loadThings().catch((e) => { $('msg').textContent = e.message === 'sign in required' ? '' : `Cannot reach the Ditto API: ${e.message}`; });
+setLang(lang);
+relabel();
+loadThings().catch((e) => { $('msg').textContent = e.message === 'sign in required' ? '' : t('unreachable', e.message); });
 setInterval(poll, POLL_MS);

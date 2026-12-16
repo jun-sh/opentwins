@@ -22,7 +22,7 @@ select:focus-visible,button:focus-visible,.row:focus-visible{outline:2px solid v
 main{display:grid;grid-template-columns:minmax(0,1fr) 420px;min-height:0}
 #view{position:relative;min-height:280px}
 #view canvas{display:block}
-#hint{position:absolute;left:12px;bottom:10px;color:var(--mute);font-size:12px;pointer-events:none}
+#hint{position:absolute;left:12px;right:12px;bottom:10px;color:var(--mute);font-size:12px;pointer-events:none}
 #msg{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);padding:20px;text-align:center;pointer-events:none}
 aside{border-left:1px solid var(--line);display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;background:var(--card)}
 #list{overflow-y:auto}
@@ -50,25 +50,26 @@ a{color:inherit}
 </head>
 <body>
 <header>
-  <h1>Robot twin PHM</h1>
-  <label>Twin <select id="thing"></select></label>
-  <span id="live" class="pill none">connecting</span>
+  <h1 data-t="title">Robot twin PHM</h1>
+  <label><span data-t="twin">Twin</span> <select id="thing"></select></label>
+  <span id="live" class="pill none" data-t="connecting">connecting</span>
   <span id="counts"></span>
   <span id="meta"></span>
+  <select id="lang" aria-label="Language"><option value="zh">中文</option><option value="en">English</option></select>
 </header>
 <main>
-  <section id="view"><div id="msg"></div><div id="hint">Drag to orbit, scroll to zoom, click a link to select its joint</div></section>
+  <section id="view"><div id="msg"></div><div id="hint"></div></section>
   <aside>
     <div id="list"></div>
     <div id="detail"></div>
   </aside>
 </main>
 <form id="login" hidden>
-  <h2>Sign in</h2>
-  <p>Use the Ditto API account (same as the Ditto UI).</p>
-  <label>User name <input id="user" autocomplete="username" required></label>
-  <label>Password <input id="pass" type="password" autocomplete="current-password" required></label>
-  <button type="submit">Sign in</button>
+  <h2 data-t="signin">Sign in</h2>
+  <p data-t="signinHelp">Use the Ditto API account (same as the Ditto UI).</p>
+  <label><span data-t="user">User name</span> <input id="user" autocomplete="username" required></label>
+  <label><span data-t="pass">Password</span> <input id="pass" type="password" autocomplete="current-password" required></label>
+  <button type="submit" data-t="signin">Sign in</button>
   <p id="lerr" role="alert"></p>
 </form>
 <script type="module" src="app.js"></script>
