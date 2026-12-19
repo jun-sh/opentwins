@@ -1,0 +1,8 @@
+{
+  "policyId": "lab.sims:piperx-001",
+  "definition": "http://phm-models/models/service/robot-simulator-1.0.0.tm.jsonld",
+  "attributes": {
+    "twinOf": "lab.robots:piperx-001",
+    "engine": "mujoco"
+  }
+}

@@ -199,6 +199,9 @@ class Adapter:
     def run(self):
         robot, ver = open_robot(self.a)
         print(f"[info] backend={self.a.backend} robot={self.a.robot_ip} server_version={ver}", flush=True)
+        if self.a.backend == "sim" and self.mqtt:  # dashboard fault injection via simulator twin lab.sims:<name>
+            from mujoco_sim import serve_faults
+            serve_faults(self.mqtt, "lab.sims:" + self.a.thing.split(":")[1], robot.sim, JOINTS)
         th = threading.Thread(target=self.reader, args=(robot,), daemon=True)
         th.start()
         t0 = last_stat = time.time()

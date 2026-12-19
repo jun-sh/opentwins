@@ -1,0 +1,153 @@
+{
+  "@context": [
+    "https://www.w3.org/2022/wot/td/v1.1",
+    {
+      "ditto": "https://ditto.eclipseprojects.io/wot/ditto-extension#"
+    }
+  ],
+  "@type": "tm:ThingModel",
+  "title": "Robot simulator (fault injection)",
+  "description": "A simulator that feeds a robot twin (attribute twinOf) with synthetic telemetry. Faults injected here change the simulated physics, so the PHM pipeline sees them only through the robot's own data. Real robots have no simulator twin, so nothing here can reach real hardware.",
+  "version": {
+    "model": "1.0.0"
+  },
+  "tm:optional": [
+    "/properties/engine",
+    "/properties/joints",
+    "/properties/faults",
+    "/properties/log",
+    "/properties/updatedAt"
+  ],
+  "properties": {
+    "twinOf": {
+      "type": "string",
+      "description": "Thing ID of the robot twin this simulator feeds."
+    },
+    "engine": {
+      "type": "string",
+      "description": "e.g. mujoco"
+    },
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Joint feature IDs that accept faults."
+    },
+    "faults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "joint": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "friction",
+              "overheat"
+            ]
+          },
+          "level": {
+            "type": "number",
+            "description": "friction: added damping and friction loss [N*m*s/rad, N*m]; overheat: added winding temperature rise [degC]"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "log only: when it expired or was cleared"
+          }
+        }
+      },
+      "description": "Active faults, reported by the simulator."
+    },
+    "log": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "joint": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "friction",
+              "overheat"
+            ]
+          },
+          "level": {
+            "type": "number",
+            "description": "friction: added damping and friction loss [N*m*s/rad, N*m]; overheat: added winding temperature rise [degC]"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "log only: when it expired or was cleared"
+          }
+        }
+      },
+      "description": "Last 20 faults that ended (expired or cleared)."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Simulator heartbeat (every 10 s while running)."
+    }
+  },
+  "actions": {
+    "injectFault": {
+      "description": "Start a fault on one joint; it ends by itself after 'minutes'.",
+      "input": {
+        "type": "object",
+        "required": [
+          "joint",
+          "kind",
+          "level"
+        ],
+        "properties": {
+          "joint": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "friction",
+              "overheat"
+            ]
+          },
+          "level": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 60
+          },
+          "minutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 240
+          }
+        }
+      }
+    },
+    "clearFaults": {
+      "description": "End all active faults now."
+    }
+  }
+}

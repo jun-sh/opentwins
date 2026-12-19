@@ -157,6 +157,9 @@ class Adapter:
         if self.a.backend == "sim":
             src = SimG1(self.a, self)
             src.start()
+            if self.a.backend == "sim" and self.mqtt:  # dashboard fault injection via simulator twin lab.sims:<name>
+                from mujoco_sim import serve_faults
+                serve_faults(self.mqtt, "lab.sims:" + self.a.thing.split(":")[1], src.sim, JOINTS)
         else:
             from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
             from unitree_sdk2py.idl.unitree_hg.msg.dds_ import BmsState_, LowState_, MainBoardState_
