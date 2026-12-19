@@ -30,7 +30,8 @@ done
 echo "things:"
 for f in things/*_*.json; do
   name=$(basename "$f" .json); id="${name/_/:}"
-  envsubst '${DITTO_USER}' < things/policy-robot.json | put "$BASE/api/2/policies/$id" "$DITTO_USER:$DITTO_USER_PASSWORD" -
+  pol=things/policy-robot.json; [[ $id == lab.sims:* ]] && pol=things/policy-sim.json  # simulator twins
+  envsubst '${DITTO_USER}' < "$pol" | put "$BASE/api/2/policies/$id" "$DITTO_USER:$DITTO_USER_PASSWORD" -
   # PUT would replace the Thing and fail WoT validation (skeleton features missing) on re-run, so update attributes only if it exists.
   if curl -fs -o /dev/null -u "$DITTO_USER:$DITTO_USER_PASSWORD" "$BASE/api/2/things/$id"; then
     jq .attributes "$f" | put "$BASE/api/2/things/$id/attributes" "$DITTO_USER:$DITTO_USER_PASSWORD" -
@@ -57,3 +58,11 @@ raw=$(ifx "$IFX/buckets?orgID=$org&name=raw" | jq -r '.buckets[0].id')  # delete
 sg=$(( BASH_REMATCH[1] > 0 ? 86400 : 604800 ))  # 1-day shards so expiry is not 7 days late
 ifx -X PATCH "$IFX/buckets/$raw" -d "{\"retentionRules\":[{\"type\":\"expire\",\"everySeconds\":$((BASH_REMATCH[1] * 86400)),\"shardGroupDurationSeconds\":$sg}]}" >/dev/null
 echo "  bucket raw retention $ret"
+# Read-only token for the dashboard's /history/ proxy (phm_agg only); nginx adds it, the browser never sees it.
+mkdir -p secrets/nginx
+if [ ! -s secrets/nginx/influx-read.conf ]; then
+  agg=$(ifx "$IFX/buckets?orgID=$org&name=phm_agg" | jq -r '.buckets[0].id')
+  tok=$(ifx -X POST "$IFX/authorizations" -d "{\"orgID\":\"$org\",\"description\":\"phm-dashboard-read\",\"permissions\":[{\"action\":\"read\",\"resource\":{\"type\":\"buckets\",\"id\":\"$agg\",\"orgID\":\"$org\"}}]}" | jq -r .token)
+  (umask 077; echo "proxy_set_header Authorization \"Token $tok\";" > secrets/nginx/influx-read.conf)
+  echo "  token phm-dashboard-read -> secrets/nginx/influx-read.conf (recreate nginx to load it)"
+fi

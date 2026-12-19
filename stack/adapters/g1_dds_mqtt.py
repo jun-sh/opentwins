@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Unitree G1 (29 DoF) DDS -> MQTT adapter. Subscribe-only: never publishes to any DDS topic.
 
+--backend dds (default, real robot) or sim (MuJoCo Menagerie unitree_g1 via mujoco_sim.py, base hung
+in the air, LowState_/BmsState_-shaped messages; demo data only, use a separate --thing).
+
 rt/lowstate (~1 kHz)   -> phm/raw/<thing>/<joint>   batched samples (InfluxDB via Telegraf)
 rt/lowstate + bmsstate -> phm/state/<thing>         Ditto merge patch at --state-hz
 Topic/payload contract: stack/README.md. Run with the SDK interpreter plus paho-mqtt on PYTHONPATH.
 """
 import argparse, json, os, threading, time
-
-from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
-from unitree_sdk2py.idl.unitree_hg.msg.dds_ import BmsState_, LowState_, MainBoardState_
+from types import SimpleNamespace as NS
 
 # Menagerie unitree_g1 joint names; list index == DDS motor index 0-28.
 JOINTS = [f"{s}_{j}_joint" for s in ("left", "right") for j in
@@ -23,6 +24,37 @@ assert len(JOINTS) == 29
 BMS_V_SCALE, BMS_I_SCALE, N_CELLS, N_TEMPS = 1e-3, 1e-3, 13, 4
 # Raw payload shaping for the WiFi uplink: slow fields (voltage, temperatures, fault) at least every 100 ms.
 SLOW_US = 100_000
+
+
+class SimG1(threading.Thread):
+    """Menagerie unitree_g1 physics at --sim-hz, fed to the adapter callbacks in DDS message shape."""
+    # peak torque per joint [N*m] (Menagerie actuator force range); continuous rating assumed 35 % of peak
+    TAU_PEAK = (88, 88, 88, 139, 50, 50) * 2 + (88, 50, 50) + (25, 25, 25, 25, 25, 5, 5) * 2
+
+    def __init__(self, a, adapter):
+        super().__init__(daemon=True)
+        from mujoco_sim import ArmSim, parse_wear
+        self.sim = ArmSim(os.path.join(a.menagerie, "unitree_g1", "g1.xml"), JOINTS, [0.35 * t for t in self.TAU_PEAK],
+                          wear=parse_wear(a.sim_wear), wear_cycle_h=a.sim_wear_cycle_h)
+        self.dt, self.ad, self.stop = 1 / a.sim_hz, adapter, False
+
+    def run(self):
+        s, tick, nxt = self.sim, 0, time.monotonic()
+        while not self.stop:
+            nxt += self.dt
+            time.sleep(max(0.0, nxt - time.monotonic()))
+            nxt = max(nxt, time.monotonic() - 0.05)  # do not burst after a stall
+            s.step(self.dt)
+            tick += 1
+            q, dq, tau, (tw, td) = s.q(), s.dq(), s.tau(), s.temps()
+            self.ad.on_lowstate(NS(tick=tick, mode_machine="sim", motor_state=[
+                NS(q=float(q[i]), dq=float(dq[i]), tau_est=float(tau[i]), vol=51.0,
+                   temperature=(round(float(tw[i]), 1), round(float(td[i]), 1)), motorstate=0) for i in range(29)]))
+            if tick % round(1 / self.dt) == 0:  # 1 Hz battery: 100 -> 20 % over each 8 h of wall clock
+                soc = 100 - 80 * (time.time() % 28800) / 28800
+                cell = int(3300 + 9 * soc)
+                self.ad.on_bms(NS(soc=round(soc), soh=95, cycle=12, current=-2500, bmsvoltage=[cell * N_CELLS],
+                                  cell_vol=[cell] * N_CELLS, temperature=[30.0] * N_TEMPS))
 
 
 class Adapter:
@@ -122,12 +154,21 @@ class Adapter:
             "path": "/features", "value": feats}))
 
     def run(self):
-        ChannelFactoryInitialize(self.a.domain, self.a.iface)
-        subs = [(ChannelSubscriber("rt/lowstate", LowState_), self.on_lowstate),
-                (ChannelSubscriber("rt/lf/bmsstate", BmsState_), self.on_bms),
-                (ChannelSubscriber("rt/lf/mainboardstate", MainBoardState_), self.on_board)]
-        for sub, cb in subs:
-            sub.Init(cb, 10)
+        if self.a.backend == "sim":
+            src = SimG1(self.a, self)
+            src.start()
+            if self.a.backend == "sim" and self.mqtt:  # dashboard fault injection via simulator twin lab.sims:<name>
+                from mujoco_sim import serve_faults
+                serve_faults(self.mqtt, "lab.sims:" + self.a.thing.split(":")[1], src.sim, JOINTS)
+        else:
+            from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelSubscriber
+            from unitree_sdk2py.idl.unitree_hg.msg.dds_ import BmsState_, LowState_, MainBoardState_
+            ChannelFactoryInitialize(self.a.domain, self.a.iface)
+            subs = [(ChannelSubscriber("rt/lowstate", LowState_), self.on_lowstate),
+                    (ChannelSubscriber("rt/lf/bmsstate", BmsState_), self.on_bms),
+                    (ChannelSubscriber("rt/lf/mainboardstate", MainBoardState_), self.on_board)]
+            for sub, cb in subs:
+                sub.Init(cb, 10)
         t0 = last_stat = time.time()
         next_state = t0
         n_prev = lost_prev = 0
@@ -150,10 +191,21 @@ class Adapter:
                     print("[bms]", self.bms.soc, self.bms.soh, self.bms.cycle, self.bms.current,
                           list(self.bms.bmsvoltage), list(self.bms.cell_vol[:N_CELLS]), list(self.bms.temperature[:N_TEMPS]))
                     print("[board]", list(self.board.temperature), list(self.board.value))
+        if self.a.backend == "sim":
+            src.stop = True
+            src.join(1)  # do not step MuJoCo while the interpreter shuts down
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--backend", choices=("dds", "sim"), default="dds")
+    p.add_argument("--menagerie", default=os.environ.get("MENAGERIE_DIR", "mujoco_menagerie"),
+                   help="sim backend: mujoco_menagerie checkout")
+    p.add_argument("--sim-hz", type=float, default=500, help="sim backend: sample rate (real lowstate is ~1 kHz)")
+    p.add_argument("--sim-wear", nargs="*", metavar="JOINT=RATE",
+                   help="sim backend: added damping and friction per hour, e.g. left_knee_joint=0.5")
+    p.add_argument("--sim-wear-cycle-h", type=float, default=0.0,
+                   help="sim: wear restarts every N h of UTC wall clock (survives restarts); 0 = since start")
     p.add_argument("--iface", default=None, help="network interface facing the robot, e.g. enp6s0")
     p.add_argument("--domain", type=int, default=0)
     p.add_argument("--thing", default="lab.robots:g1-001")

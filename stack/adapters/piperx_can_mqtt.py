@@ -218,6 +218,9 @@ class Adapter:
     def run(self):
         piper, fw = open_piper(self.a)
         print(f"[info] backend={self.a.backend} can={self.a.can} firmware={fw}", flush=True)
+        if self.a.backend == "sim" and self.mqtt:  # dashboard fault injection via simulator twin lab.sims:<name>
+            from mujoco_sim import serve_faults
+            serve_faults(self.mqtt, "lab.sims:" + self.a.thing.split(":")[1], piper.sim, JOINTS)
         period = 1 / self.a.poll_hz
         t0 = last_flush = last_stat = time.time()
         next_poll, next_state = t0, t0

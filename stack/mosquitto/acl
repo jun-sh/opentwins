@@ -1,15 +1,18 @@
 # Topic contract (see stack/README.md):
 #   phm/raw/<thing_id>/<feature_id>   high-rate samples  -> Telegraf -> InfluxDB
 #   phm/state/<thing_id>              Ditto Protocol      -> Ditto (twin state)
+#   phm/cmd/lab.sims:<name>           Ditto Protocol      <- Ditto (fault-injection messages to the simulators)
 
-# Edge adapters: publish only.
+# Edge adapters: publish, plus simulator commands (only --backend sim subscribes).
 user edge
 topic write phm/raw/#
 topic write phm/state/#
+topic read phm/cmd/#
 
-# Ditto connectivity: twin state only.
+# Ditto connectivity: twin state in, simulator commands out.
 user ditto
 topic read phm/state/#
+topic write phm/cmd/#
 
 # Telegraf: raw samples only.
 user telegraf
