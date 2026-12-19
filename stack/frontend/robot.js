@@ -1,36 +1,45 @@
-// Robot page: 3D twin following `status.position`, links coloured by `phm.condition`, joint list (worst first),
-// joint detail with live (rolling 60 s in the browser) or long-term (InfluxDB phm_agg) trends, event timeline,
-// and the fault-injection panel when a simulator feeds the twin.
-import { $, esc, fmt, LEVEL, isJoint, byName, api, loadFleet, Freshness } from './data.js';
+// Robot page: 3D twin following `status.position`, links coloured by `phm.condition`; right panel tabs (joints with
+// the selected joint's card, this robot's alerts, fault injection when a simulator feeds it); bottom dock with the
+// selected joint's PHM trends (shared crosshair) or the per-joint event timeline, both over the global range.
+import { $, esc, fmt, LEVEL, isJoint, byName, api, loadFleet, Freshness, ui } from './data.js';
 import { t } from './i18n.js';
 import { Robot3D } from './robot3d.js';
 import { line } from './charts.js';
 import { History } from './timeline.js';
 import { SimPanel } from './sim.js';
+import { alertRow, bindAlertList } from './alerts.js';
 
 const MODELS = [['humanoid-unitree-g1', 'g1'], ['arm-franka-panda', 'panda'], ['arm-agilex-piperx', 'piperx']];
-const TRENDS = [['position', 'rad'], ['torque', 'N·m'], ['windingTemperature', '°C']];
+const LIVE = [['position', 'rad'], ['torque', 'N·m'], ['windingTemperature', '°C']];
 const WINDOW_S = 60;
 const fr = new Freshness();
-const st = { thing: null, joint: null, features: {}, buf: {}, sim: null, range: 'h24', tab: 'live', last: {} };
-const hist = new History((j) => select(j));
+const st = { thing: null, joint: null, features: {}, buf: {}, sim: null, tab: 'joints', dock: 'trends', last: {} };
+const hist = new History((j) => select(j, true));
 let view, simp;
+
+const tabs = (nav, attr, cb) => {
+  $(nav).onclick = (e) => {
+    const b = e.target.closest(`[${attr}]`);
+    if (!b) return;
+    for (const x of $(nav).querySelectorAll(`[${attr}]`)) x.classList.toggle('on', x === b);
+    cb(b.getAttribute(attr));
+  };
+};
 
 export function initRobot() {
   view = new Robot3D($('view'), $('labels'), (j) => select(j));
-  simp = new SimPanel($('sim'));
+  simp = new SimPanel($('psim'));
   $('reset').onclick = () => view.reset();
   $('thing').onchange = () => { location.hash = `#/${encodeURIComponent($('thing').value)}`; };
-  $('ranges').onclick = (e) => {
-    const b = e.target.closest('[data-r]');
-    if (!b) return;
-    st.range = b.dataset.r;
-    for (const x of $('ranges').children) x.classList.toggle('on', x === b);
-    st.last.ev = st.last.j = 0;
-    hist.series = null;
-    renderDetail(true);
-  };
+  tabs('rtabs', 'data-tab', (k) => { st.tab = k; for (const p of ['joints', 'alerts', 'sim']) $(`p${p}`).hidden = p !== k; renderSide(); });
+  tabs('dtabs', 'data-dock', (k) => { st.dock = k; $('dtrends').hidden = k !== 'trends'; $('dtimeline').hidden = k !== 'timeline'; renderDock(); });
   return view;
+}
+
+export function rangeChanged() {
+  st.last.j = 0;
+  hist.series = null;
+  renderDock();
 }
 
 const jointNames = () => Object.keys(st.features).filter((f) => isJoint(f, st.features[f])).sort(byName);
@@ -38,15 +47,16 @@ const cond = (f) => fr.cond(st.thing, f, st.features);
 const due = (k, ms) => { if (Date.now() - (st.last[k] || 0) < ms) return false; st.last[k] = Date.now(); return true; };
 
 export async function openRobot(id, joint) {
-  if (id === st.thing) { if (joint && joint !== st.joint) select(joint); return; }
+  if (id === st.thing) { if (joint && joint !== st.joint) select(joint, true); return; }
   const things = await loadFleet(), th = things.find((x) => x.thingId === id) || things[0];
-  $('thing').innerHTML = things.map((x) => `<option value="${esc(x.thingId)}">${esc(x.thingId)} · ${esc(x.attributes?.model || '')}</option>`).join('');
+  $('thing').innerHTML = things.map((x) => `<option value="${esc(x.thingId)}">${esc(x.thingId.split(':')[1])} · ${esc(x.attributes?.model || '')}</option>`).join('');
   if (!th) { $('msg').textContent = t('noTwins'); return; }
   $('thing').value = th.thingId;
   Object.assign(st, { thing: th.thingId, joint: null, features: th.features || {}, buf: {}, sim: th.sim, last: {} });
-  hist.iv = {};
-  hist.series = {};
-  simp.set(st.sim, jointNames(), null);
+  Object.assign(hist, { iv: {}, eps: [], series: null });
+  $('tab-sim').hidden = !st.sim;
+  if (!st.sim && st.tab === 'sim') $('rtabs').querySelector('[data-tab=joints]').click();
+  simp.key = '';
   const model = (MODELS.find(([k]) => (th.definition || '').includes(k)) || [])[1];
   $('msg').textContent = t('loading');
   try {
@@ -57,7 +67,7 @@ export async function openRobot(id, joint) {
     $('msg').textContent = t('no3d', e.message);
   }
   relabelRobot();
-  if (joint) select(joint);
+  if (joint) select(joint, true);
 }
 
 export async function tickRobot() {
@@ -67,7 +77,7 @@ export async function tickRobot() {
   if (id !== st.thing) return;
   st.features = th.features || {};
   fr.update(id, st.features);
-  const now = Date.now() / 1000, pose = {}, conds = {}, info = {};
+  const now = Date.now(), pose = {}, conds = {}, info = {};
   for (const f of jointNames()) {
     const p = st.features[f].properties || {}, s = p.status || {}, c = cond(f);
     pose[f] = s.position;
@@ -75,37 +85,32 @@ export async function tickRobot() {
     info[f] = `${f} · ${t(c)} · ${t('hi')} ${fmt(p.phm?.healthIndex)} · ${fmt(s.windingTemperature, 1)} °C`;
     if (fr.fresh(id, f)) {                             // rolling window for the live trends
       const b = st.buf[f] || (st.buf[f] = []);
-      b.push([now * 1000, s.position, s.torque, s.windingTemperature]);
-      while (b.length && now * 1000 - b[0][0] > WINDOW_S * 1000) b.shift();
+      b.push([now, s.position, s.torque, s.windingTemperature]);
+      while (b.length && now - b[0][0] > WINDOW_S * 1000) b.shift();
     }
   }
   view.setPose(pose);
   view.setConditions(conds, info);
   const up = jointNames().some((f) => fr.fresh(id, f));
   $('live').textContent = t(up ? 'live' : 'nodata');
-  $('live').className = `pill ${up ? 'normal' : 'stale'}`;
+  $('live').className = `live robotonly${up ? ' on' : ''}`;
   if (st.sim && due('sim', 2000)) st.sim = await api(`things/${encodeURIComponent(st.sim.thingId)}?fields=thingId,attributes`);
-  if (due('ev', 60000)) await hist.loadEvents(id, st.range);
-  if (st.tab === 'hist' && st.joint && due('j', 60000)) await hist.loadJoint(id, st.joint, st.range);
+  if (due('ev', 30000)) await hist.loadEvents(id);
+  if (st.dock === 'trends' && st.joint && due('j', 60000)) await hist.loadJoint(id, st.joint, ui.range);
   if (id !== st.thing) return;
   renderHeader();
-  if (due('list', 1000)) {
-    renderList(false);
-    hist.drawTimeline($('tlbody'), { range: st.range, sim: st.sim, selected: st.joint });
-    simp.set(st.sim, jointNames(), st.joint);
-    simp.render(hist.iv);
-  }
-  renderDetail(false);
+  renderCard(false);
+  if (due('slow', 1000)) { renderList(false); renderSide(); renderDock(); }
 }
 
 export function relabelRobot() {
+  simp.key = '';
   renderHeader();
   renderList(true);
-  renderDetail(true);
-  simp.key = '';
-  simp.set(st.sim, jointNames(), st.joint);
-  simp.render(hist.iv);
-  hist.drawTimeline($('tlbody'), { range: st.range, sim: st.sim, selected: st.joint });
+  renderCard(true);
+  renderSide();
+  if ($('dtrends')) $('dtrends').dataset.k = '';
+  renderDock();
 }
 
 function renderHeader() {
@@ -114,7 +119,26 @@ function renderHeader() {
   $('counts').innerHTML = ['fault', 'alert', 'watch', 'normal', 'stale', 'none'].filter((c) => n[c])
     .map((c) => `<span class="pill ${c}">${n[c]} ${t(c)}</span>`).join('');
   const b = st.features.battery?.properties?.status, c = st.features.controller?.properties?.status;
-  $('meta').textContent = [b?.voltage > 0 && `${t('battery')} ${fmt(b.soc, 0)} % · ${fmt(b.voltage, 1)} V`, c?.mode && `${t('mode')} ${c.mode}`].filter(Boolean).join('   ');
+  $('meta').textContent = [b?.voltage > 0 && `${t('battery')} ${fmt(b.soc, 0)} % · ${fmt(b.voltage, 1)} V`, c?.mode && `${t('mode')} ${c.mode}`].filter(Boolean).join('  ·  ');
+}
+
+function renderSide() {
+  const open = hist.eps.filter((e) => e.open);
+  $('nb-alerts').textContent = open.length || '';
+  if (st.tab === 'alerts') {
+    const since = Date.now() - 7 * 86400e3, shown = hist.eps.filter((e) => e.open || e.t0 > since);
+    $('ralist').innerHTML = shown.length ? shown.slice(0, 60).map((e) => alertRow(e, { robot: false })).join('') : `<p class="empty">${t('noAlerts')}</p>`;
+    bindAlertList($('ralist'), () => { st.last.ev = 0; });
+  }
+  simp.set(st.sim, jointNames(), st.joint);
+  simp.render(hist.iv);
+  $('nb-sim').textContent = simp.active || '';
+}
+
+function renderDock() {
+  if (!st.thing) return;
+  if (st.dock === 'trends') hist.drawTrends($('dtrends'), { range: ui.range, sim: st.sim, joint: st.joint });
+  else hist.drawTimeline($('dtimeline'), { range: ui.range, sim: st.sim, selected: st.joint });
 }
 
 function renderList(force) {
@@ -137,48 +161,41 @@ function renderList(force) {
   }
 }
 
-export function select(j) {
-  st.joint = j === st.joint ? null : j;
+export function select(j, keep) {
+  st.joint = j === st.joint && !keep ? null : j;
   st.last.j = 0;
   hist.series = null;                                  // loading
   view.select(st.joint);
   renderList(false);
-  renderDetail(true);
-  hist.drawTimeline($('tlbody'), { range: st.range, sim: st.sim, selected: st.joint });
-  simp.set(st.sim, jointNames(), st.joint);
+  renderCard(true);
+  renderSide();
+  renderDock();
   if (st.joint) $('list').querySelector(`[data-j="${CSS.escape(st.joint)}"]`)?.scrollIntoView({ block: 'nearest' });
 }
 
-function renderDetail(rebuild) {
+// Selected joint: PHM figures, live 60 s trends, focus button, link to the raw telemetry in Grafana.
+function renderCard(rebuild) {
   const d = $('detail'), f = st.joint;
-  if (!f) { d.innerHTML = `<span class="mute">${t('pick')}</span>`; d.dataset.j = ''; return; }
-  if (rebuild || d.dataset.j !== `${f}|${st.tab}`) {
-    d.dataset.j = `${f}|${st.tab}`;
+  if (!f) { d.innerHTML = `<p class="empty">${t('pick')}</p>`; d.dataset.j = ''; return; }
+  if (rebuild || d.dataset.j !== f) {
+    d.dataset.j = f;
     const g = `http://${location.hostname}:13000/d/phm-g1-health?var-thing_id=${encodeURIComponent(st.thing)}`;
-    d.innerHTML = `<h2><span id="dn"></span><span id="dc" class="pill"></span><button id="dfocus" class="small">${t('focus')}</button></h2><dl id="dv"></dl>
-      <div class="tabs" id="dtabs"><button data-tab="live" class="${st.tab === 'live' ? 'on' : ''}">${t('liveTab')}</button><button data-tab="hist" class="${st.tab === 'hist' ? 'on' : ''}">${t('histTab')} · ${t(st.range)}</button></div>`
-      + (st.tab === 'live' ? TRENDS.map(([k, u]) => `<div class="spark"><span>${t(k)}<br><b id="sv-${k}"></b> ${u}</span><canvas id="sp-${k}"></canvas></div>`).join('')
-        : '<div id="hist"></div>')
-      + `<p class="links"><a href="${esc(g)}" target="_blank" rel="noopener">${t('grafana')}</a></p>`;
+    d.innerHTML = `<div class="ch"><b id="dn"></b><span id="dc" class="pill"></span><button id="dfocus" class="small ghost">${t('focus')}</button></div><dl id="dv"></dl>
+      <div class="live60"><span class="mute">${t('liveTab')}</span>${LIVE.map(([k, u]) => `<div class="spark"><span>${t(k)}<b id="sv-${k}"></b><i>${u}</i></span><canvas id="sp-${k}"></canvas></div>`).join('')}</div>
+      <a class="small" href="${esc(g)}" target="_blank" rel="noopener">${t('grafana')} ↗</a>`;
     $('dfocus').onclick = () => view.focus(f);
-    $('dtabs').onclick = (e) => {
-      const b = e.target.closest('[data-tab]');
-      if (b) { st.tab = b.dataset.tab; st.last.j = 0; hist.series = null; renderDetail(true); }
-    };
   }
   const p = st.features[f]?.properties || {}, s = p.status || {}, h = p.phm || {}, c = cond(f);
   $('dn').textContent = f;
   $('dc').textContent = t(c);
   $('dc').className = `pill ${c}`;
-  const rows = [['hi', fmt(h.healthIndex)], ['score', fmt(h.anomalyScore)],
-    ['rul', h.rulHours >= 0 ? `${fmt(h.rulHours, 1)} h` : t('notEst')], ['vel', `${fmt(s.velocity, 3)} rad/s`],
-    ['drv', `${fmt(s.driverTemperature, 1)} °C`], ['rated', `${fmt(p.configuration?.ratedTorque, 0)} N·m`],
-    ['faultCode', s.faultCode ?? '–'], ['assessed', h.lastAssessedAt ? new Date(h.lastAssessedAt).toLocaleTimeString() : '–'], ['model', h.modelRef || '–']];
+  const rows = [['hi', fmt(h.healthIndex)], ['score', fmt(h.anomalyScore)], ['rul', h.rulHours >= 0 ? `${fmt(h.rulHours, 1)} h` : t('notEst')],
+    ['vel', `${fmt(s.velocity, 3)} rad/s`], ['drv', `${fmt(s.driverTemperature, 1)} °C`], ['rated', `${fmt(p.configuration?.ratedTorque, 0)} N·m`],
+    ['faultCode', s.faultCode ?? '–'], ['assessed', h.lastAssessedAt ? new Date(h.lastAssessedAt).toLocaleTimeString() : '–'], ['model', (h.modelRef || '–').split(' ')[0]]];
   $('dv').innerHTML = rows.map(([k, v]) => `<div><dt>${t(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
-  if (st.tab === 'hist') { hist.drawJoint($('hist'), { range: st.range, sim: st.sim, joint: f }); return; }
   const now = Date.now();
-  TRENDS.forEach(([k], i) => {
+  LIVE.forEach(([k], i) => {
     $(`sv-${k}`).textContent = fmt(s[k], k === 'position' ? 3 : 2);
-    line($(`sp-${k}`), (st.buf[f] || []).map((r) => [r[0], r[i + 1]]).filter((r) => Number.isFinite(r[1])), { t0: now - WINDOW_S * 1000, t1: now });
+    line($(`sp-${k}`), (st.buf[f] || []).map((r) => [r[0], r[i + 1]]).filter((r) => Number.isFinite(r[1])), { t0: now - WINDOW_S * 1000, t1: now, fill: false });
   });
 }

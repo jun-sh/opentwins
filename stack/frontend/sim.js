@@ -18,7 +18,6 @@ export class SimPanel {
   // sim: the lab.sims twin from search (or null); joints of the robot; the selected joint
   set(sim, joints, selected) {
     this.sim = sim;
-    this.el.hidden = !sim;
     if (!sim) { this.key = ''; return; }
     const key = `${sim.thingId}|${joints.join()}`;
     if (key !== this.key) { this.key = key; this.build(joints); }
@@ -26,8 +25,7 @@ export class SimPanel {
   }
 
   build(joints) {
-    this.el.innerHTML = `<details><summary><b>${t('simTitle')}</b> <span id="fsum" class="pill inj" hidden></span></summary>
-      <p class="mute">${t('simHelp')}</p>
+    this.el.innerHTML = `<h3>${t('simTitle')}</h3><p class="mute">${t('simHelp')}</p>
       <form id="fform" class="fform">
         <label>${t('simJoint')}<select id="fj">${joints.map((j) => `<option>${esc(j)}</option>`).join('')}</select></label>
         <label>${t('simKind')}<select id="fk">${Object.keys(KINDS).map((k) => `<option value="${k}">${t(k)}</option>`).join('')}</select></label>
@@ -35,7 +33,7 @@ export class SimPanel {
         <label>${t('simMin')}<select id="fm">${MINUTES.map((m) => `<option value="${m}"${m === 15 ? ' selected' : ''}>${m} ${t('min')}</option>`).join('')}</select></label>
         <div class="btns"><button type="submit" class="primary">${t('inject')}</button><button type="button" id="fclear">${t('clearAll')}</button></div>
       </form>
-      <p id="fmsg" class="mute" role="status"></p><div id="factive"></div><p class="mute">${t('phmNote')}</p></details>`;
+      <p id="fmsg" class="mute" role="status"></p><h3>${t('open')}</h3><div id="fact"></div><p class="mute small">${t('phmNote')}</p>`;
     const kind = () => {
       const k = KINDS[$('fk').value];
       Object.assign($('fl'), { min: k.min, max: k.max, step: k.step, value: k.def });
@@ -65,13 +63,13 @@ export class SimPanel {
 
   // Active faults with time left and whether PHM has raised a condition on that joint since the fault started.
   render(iv) {
-    if (!this.sim || !$('factive')) return;
+    this.active = 0;
+    if (!this.sim || !$('fact')) return;
     const now = Date.now(), a = this.sim.attributes || {};
     const offline = now - Date.parse(a.updatedAt || 0) > 30000;
     const active = faultSpans(this.sim, iv, now).filter((f) => f.active);
-    $('fsum').hidden = !active.length;
-    $('fsum').textContent = t('nActive', active.length);
-    $('factive').innerHTML = (offline ? `<p class="warn">${t('simOffline')}</p>` : '')
+    this.active = active.length;
+    $('fact').innerHTML = (offline ? `<p class="warn">${t('simOffline')}</p>` : '')
       + (active.length ? active.map((f) => `<div class="fitem"><span class="pill inj">${t(f.kind)}</span>
         <span><b>${esc(f.joint)}</b> · ${f.level} ${KINDS[f.kind]?.unit || ''}<br>
         <span class="mute">${t('remaining', Math.max(0, Math.ceil((Date.parse(f.until) - now) / 60e3)))} ·

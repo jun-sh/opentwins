@@ -38,9 +38,9 @@ export class Robot3D {
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(2, -3, 4);
     this.scene.add(sun);
-    const grid = new THREE.GridHelper(4, 16, 0x888888, 0x888888);
+    const grid = new THREE.GridHelper(4, 16, 0x5a6478, 0x3a4150);
     grid.rotation.x = Math.PI / 2;
-    grid.material.opacity = 0.35;
+    grid.material.opacity = 0.6;
     grid.material.transparent = true;
     this.scene.add(grid);
     this.controls = new OrbitControls(this.camera, cv);

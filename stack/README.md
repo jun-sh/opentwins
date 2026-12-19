@@ -72,7 +72,7 @@ so a fault message to a real robot is rejected (400). The asset TMs are unchange
 | `adapters/piperx_can_mqtt.py` | 270 | AgileX PiPER / PiPER X `piper_sdk` (SocketCAN) feedback → MQTT; read-only, never sends enable/mode/motion frames. `--backend sdk --sdk-version V3` (firmware ≥ 1.8-8; else V2), `sim` (MuJoCo Menagerie `agilex_piper`) or `fake`. `faultCode` = `foc_status` fault flags (bit 6, driver enabled, is a state and stays 0). `python piperx_can_mqtt.py --can can0 --mqtt-host <DGX>`; needs `MQTT_EDGE_PASSWORD`. Not yet run on the real arm |
 | `adapters/g1_arena_mqtt.py` | 169 | Isaac Lab-Arena G1 loco-manipulation replay (whole-body controller in the loop, 50 Hz) → MQTT, twin `lab.robots:g1-arena-001`; joint temperatures from the same torque² thermal model as `mujoco_sim.py`. Runs on demand inside the Arena venv on the GPU host, started from its own directory (never writes into the Isaac workspace); see the file header. Demo data only |
 | `scripts/export-robot-model.py` | 62 | MJCF → `frontend/models/<name>/model.json` + `model.bin` (body tree, hinge joints, visual meshes) for the 3D dashboard |
-| `frontend/*.js`, `index.html` | 55 app + 102 data + 101 fleet + 184 robot + 246 robot3d + 114 timeline + 81 sim + 51 charts + 82 i18n, 149 html | dashboard at `/app/`: see *3D dashboard* below |
+| `frontend/*.js`, `index.html` | 82 app + 104 data + 92 fleet + 104 alerts + 201 robot + 246 robot3d + 124 timeline + 79 sim + 98 charts + 94 i18n, 201 html | dashboard at `/app/`: see *3D dashboard* below |
 | `adapters/mujoco_sim.py` | 164 | `--backend sim` for the G1, Panda and PiPER adapters (a floating base is pinned): Menagerie MJCF under its own position servos on a smooth pick-and-place-like trajectory (gravity carried by the drives), real-time; first-order winding/driver thermal model from torque², sensor noise, `--sim-wear JOINT=RATE` adds damping and friction per hour so PHM has a degradation to detect; `--sim-wear-cycle-h N` makes wear follow the UTC wall clock in N h cycles (survives restarts, resets each cycle). `serve_faults`: run-time faults from the dashboard (simulator twin `lab.sims:<name>`; `friction` adds damping + friction loss, `overheat` adds winding temperature rise; each ends after its `minutes`, max 240), reported back every 10 s. Restarting an adapter restarts its thermal model cold, which a fixed-baseline robot (G1 sim) reports as a temperature drift for ~15 min. Needs `pip install mujoco` and a Menagerie checkout (`git clone --depth 1 --filter=blob:none --sparse https://github.com/google-deepmind/mujoco_menagerie && git -C mujoco_menagerie sparse-checkout set franka_emika_panda agilex_piper`; `--menagerie` or `MENAGERIE_DIR`). Demo data only |
 | `offline/bundle.sh` | 201 | P5: `lock` pins images by registry digest + Python artifacts by sha256; `build` vendors wheels, builds custom images with `--network none`, `docker save`s, runs SBOM, writes versioned tarball + `SHA256SUMS` |
 | `offline/install.sh` | 100 | P5: air-gapped install from an extracted bundle (checksums, `docker load`, image-ID check, init-env, 2 projects up with offline overlays, health wait, provision, smoke test; `--rebuild` rebuilds custom images offline) |
@@ -83,21 +83,23 @@ so a fault message to a real robot is rejected (400). The asset TMs are unchange
 
 ## 3D dashboard (`frontend/`, http://127.0.0.1:18080/app/)
 
-A static page served by the stack's nginx (log in with the `/api` account; kept in `sessionStorage`). Pages:
+A static page served by the stack's nginx (log in with the `/api` account; kept in `sessionStorage`). Dark
+operations-console layout (left nav rail, breadcrumb, global time range 6 h / 24 h / 7 d, Chinese / English):
 
-- **Fleet overview** (`#/`): KPIs (robots online, joint conditions, open events, new events in 24 h), one card per
-  `lab.robots` twin (worst condition, lowest health index, shortest RUL, battery, data source real / MuJoCo / Isaac,
-  24 h trend of the lowest joint health), and the PHM events of the last 7 days (`event_frame`), each linking to the joint.
+- **Fleet** (`#/`): KPIs (robots online, active alerts by priority, new alerts in 24 h, joint conditions), a table
+  with one row per `lab.robots` twin (status, data source real / MuJoCo / Isaac, lowest health index, shortest RUL,
+  active alerts by priority, health trend over the range) and the fleet's active alerts.
+- **Alerts** (`#/alerts`): PHM event frames (`event_frame`) grouped into one episode per joint condition (an
+  escalation stays one episode), priority P1 fault / P2 alert / P3 watch, status active / recovered, filters, and
+  *Acknowledge*. Acknowledgements live in the browser's `localStorage` only (no alarm store in the stack yet).
 - **Robot** (`#/<thingId>[/<joint>]`): the 3D model follows `status.position` (polled every 250 ms); links take their
-  `phm.condition` colour, alert and fault pulse, the worst 5 and the selected joint get a label; double-click or *Focus*
-  flies the camera to a joint. Joint list worst first; detail with health index, anomaly score, RUL and either the
-  live 60 s trend (in the browser) or the PHM history (InfluxDB `phm`: health, anomaly score, RUL, temperature, drift,
-  with the worker's watch / alert limits and the joint's events as bands). The **event timeline** shows the condition
-  intervals per joint over 6 h / 24 h / 7 days, the injected faults on the same axis, and how long PHM took to raise a
-  condition after each fault.
-- **Fault injection** (robot page, only when a `lab.sims` twin feeds the robot): joint, kind, severity, duration;
-  sends the simulator twin's `injectFault` / `clearFaults` actions, lists the active faults and whether PHM has
-  detected them yet.
+  `phm.condition` colour, alert and fault pulse, the worst 5 and the selected joint get a label; double-click or
+  *Focus* flies the camera to a joint. Right panel tabs: *Joints* (selected joint card with PHM figures and a live
+  60 s trend, joint list worst first), *Alerts* (this robot's episodes), *Simulation* (fault injection, only when a
+  `lab.sims` twin feeds the robot: joint, kind, severity, duration; active faults and whether PHM has detected
+  them). Bottom dock: *Trends* (the selected joint's PHM history from InfluxDB `phm`: health, anomaly score, RUL,
+  temperature, drift, with the worker's limits, its condition intervals and injected faults as bands, one crosshair
+  across all charts) and *Timeline* (condition intervals per joint, injected faults, time to detection).
 
 A joint whose values have not changed for 10 s is shown as `stale`. Any twin in namespace `lab.robots` whose asset
 TM is mapped in `robot.js` (`MODELS`) to an exported model gets a 3D view; raw telemetry stays in Grafana.

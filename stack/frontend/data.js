@@ -8,6 +8,8 @@ export const fmt = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? 
 export const LEVEL = { none: -1, stale: -1, normal: 0, watch: 1, alert: 2, fault: 3 };
 export const isJoint = (f, feat) => feat?.properties?.status?.position !== undefined || /(_joint|joint\d+)$/.test(f);
 export const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+// Shared UI state: the global time range (h6 | h24 | d7) used by every history view.
+export const ui = { range: localStorage.getItem('phm-range') || 'h24' };
 
 let auth = sessionStorage.getItem('phm-auth');
 let onLogin = () => {};
