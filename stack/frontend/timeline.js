@@ -96,22 +96,22 @@ export class History {
 
   // Trends: stacked PHM charts of one joint over the range, its condition intervals and injected faults as bands,
   // limits as dashed lines, one crosshair for all charts.
-  drawTrends(el, { range, sim, joint }) {
-    if (!joint) { el.dataset.k = ''; el.innerHTML = `<p class="empty">${t('pickTrend')}</p>`; return; }
-    if (!this.series || !Object.keys(this.series).length) {
+  drawTrends(el, { range, sim, joint, extra = [] }) {
+    const now = Date.now(), t0 = now - RANGES[range], col = (c) => css(`--${c}`);
+    if (!joint || !this.series || !Object.keys(this.series).length) {
       el.dataset.k = '';
-      el.innerHTML = `<p class="empty">${this.series ? t('noHist') : '…'}</p>`;
+      el.innerHTML = `<p class="empty">${!joint ? t('pickTrend') : this.series ? t('noHist') : '…'}</p>`;
+      this.group.set(extra, t0, now);
       return;
     }
-    const now = Date.now(), t0 = now - RANGES[range], col = (c) => css(`--${c}`);
     const bands = [...(this.iv[joint] || []).map((i) => ({ t0: i.t0, t1: i.t1, color: col(i.cond) })),
       ...faultSpans(sim, this.iv, now).filter((f) => f.joint === joint).map((f) => ({ t0: f.t0, t1: f.t1, color: col('accent') }))];
     if (el.dataset.k !== `${joint}|${range}`) {
       el.dataset.k = `${joint}|${range}`;
-      el.innerHTML = `<div class="trhead"><b>${esc(t('trendsFor', joint))}</b><span id="trcur" class="mute"></span></div>`
+      el.innerHTML = `<div class="trhead"><b>${esc(t('phmInd'))}</b></div>`
         + CHARTS.map(([k]) => `<div class="trrow"><span>${t(k)}<b id="hv-${k}"></b></span><canvas id="hc-${k}"></canvas></div>`).join('');
     }
-    this.group.set(CHARTS.map(([k, o]) => ({
+    this.group.set([...extra, ...CHARTS.map(([k, o]) => ({
       canvas: $(`hc-${k}`), pts: this.series[k] || [],
       opts: { lo: o.lo, hi: o.hi, bands, marks: (o.marks || []).map((v, i) => v !== null && { v, color: col(i ? 'alert' : 'watch') }).filter(Boolean) },
       out: (p, cur) => {
@@ -119,6 +119,6 @@ export class History {
         $(`hv-${k}`).textContent = p ? p[1].toFixed(2) : pts.length ? pts.at(-1)[1].toFixed(2) : '–';
         $('trcur').textContent = cur === undefined ? '' : when(cur);
       },
-    })), t0, now);
+    }))], t0, now);
   }
 }

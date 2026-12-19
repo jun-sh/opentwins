@@ -9,8 +9,8 @@ const nearest = (pts, t) => {
 };
 
 // pts: [[ms, value], ...] sorted by time. Options: t0/t1 (x range, ms), lo/hi (fixed y range), marks: [{ v, color }]
-// horizontal thresholds, bands: [{ t0, t1, color }] background spans, cursor (ms), digits. Returns the point at cursor.
-export function line(cv, pts, { t0, t1, lo, hi, marks = [], bands = [], cursor, digits = 2, fill = true } = {}) {
+// horizontal thresholds, env: { mid, lo, hi } expected value and band, bands: [{ t0, t1, color }] background spans, cursor (ms), digits. Returns the point at cursor.
+export function line(cv, pts, { t0, t1, lo, hi, marks = [], bands = [], cursor, digits = 2, fill = true, env } = {}) {
   const w = cv.clientWidth, h = cv.clientHeight, k = Math.min(devicePixelRatio, 2);
   if (!w || !h) return null;
   if (cv.width !== w * k || cv.height !== h * k) { cv.width = w * k; cv.height = h * k; }
@@ -34,8 +34,18 @@ export function line(cv, pts, { t0, t1, lo, hi, marks = [], bands = [], cursor, 
   let a = lo ?? Infinity, b = hi ?? -Infinity;
   for (const [, v] of pts) { if (lo === undefined) a = Math.min(a, v); if (hi === undefined) b = Math.max(b, v); }
   for (const m of marks) { if (lo === undefined) a = Math.min(a, m.v); if (hi === undefined) b = Math.max(b, m.v); }
+  if (env) { a = Math.min(a, env.lo); b = Math.max(b, env.hi); }
   if (b - a < 1e-6) { b += 0.5; a -= 0.5; }
   const y = (v) => 5 + (1 - (v - a) / (b - a)) * (h - 10);
+  if (env) {                                          // expected value: band and dashed centre line
+    g.fillStyle = css('--expect');
+    g.globalAlpha = 0.16;
+    g.fillRect(0, y(env.hi), w, y(env.lo) - y(env.hi));
+    g.globalAlpha = 1;
+    g.setLineDash([6, 4]);
+    g.strokeStyle = css('--expect');
+    g.beginPath(); g.moveTo(0, y(env.mid)); g.lineTo(w, y(env.mid)); g.stroke();
+  }
   g.setLineDash([4, 3]);
   for (const m of marks) { g.strokeStyle = m.color; g.beginPath(); g.moveTo(0, y(m.v)); g.lineTo(w, y(m.v)); g.stroke(); }
   g.setLineDash([]);

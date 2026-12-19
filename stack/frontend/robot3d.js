@@ -38,7 +38,7 @@ export class Robot3D {
     const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(2, -3, 4);
     this.scene.add(sun);
-    const grid = new THREE.GridHelper(4, 16, 0x5a6478, 0x3a4150);
+    const grid = new THREE.GridHelper(4, 16, 0xa9b2bd, 0xcdd3da);
     grid.rotation.x = Math.PI / 2;
     grid.material.opacity = 0.6;
     grid.material.transparent = true;
@@ -183,6 +183,7 @@ export class Robot3D {
   }
 
   frame() {
+    if (!this.el.clientWidth) return;                 // hidden tab or page: nothing to draw
     const now = performance.now();
     for (const j of Object.values(this.joints)) {                    // ease towards the latest twin state
       j.q += (j.target - j.q) * 0.25;

@@ -38,6 +38,12 @@ const D = {
     open: 'Active', unacked: 'Unacknowledged', all: 'All', prio: 'Priority', alarm: 'Alert', status: 'Status',
     started: 'Started', ackCol: 'Ack', noAlerts: 'No alerts match the filter.',
     ackNote: 'Acknowledgements are stored in this browser only (the stack has no alarm store yet).',
+    navSummary: 'Health summary', apm: 'Asset health', hierarchy: 'Asset hierarchy', lab: 'Lab', tabOverview: 'Overview',
+    tabAnalysis: 'Analysis', hiByAsset: 'Joint health indicators by asset', subAssets: 'Subsidiary assets', expected: 'Expected',
+    actual: 'Actual', residual: 'Residual', phmInd: 'PHM indicators', analysisFor: '{0} · actual vs expected',
+    baseFixed: 'Expected = median ± 3σ of the fixed baseline {0} – {1} (the PHM worker uses the same baseline for drift).',
+    baseSliding: 'Expected = median ± 3σ of the 24 h before the range ({0} – {1}).', noBase: 'no baseline data',
+    worstFirst: 'worst first', search: 'Filter assets', jointsN: '{0} joints',
   },
   zh: {
     title: '机器人数字孪生 · 健康管理', brand: '孪生 PHM', navFleet: '机群', navAlerts: '告警', fleet: '机群',
@@ -77,6 +83,12 @@ const D = {
     open: '进行中', unacked: '未确认', all: '全部', prio: '优先级', alarm: '告警', status: '状态',
     started: '开始时间', ackCol: '确认', noAlerts: '没有符合条件的告警。',
     ackNote: '确认状态只保存在本浏览器（栈里还没有告警存储）。',
+    navSummary: '健康概览', apm: '资产健康管理', hierarchy: '资产层级', lab: '实验室', tabOverview: '概览',
+    tabAnalysis: '分析', hiByAsset: '各资产的关节健康指标状态', subAssets: '下属资产', expected: '期望值',
+    actual: '实际值', residual: '残差', phmInd: 'PHM 指标', analysisFor: '{0} · 实际值 vs 期望值',
+    baseFixed: '期望值 = 固定基线 {0} – {1} 的中位数 ± 3σ（PHM worker 的漂移检测用同一基线）。',
+    baseSliding: '期望值 = 时间范围开始前 24 小时（{0} – {1}）的中位数 ± 3σ。', noBase: '无基线数据',
+    worstFirst: '最差在前', search: '筛选资产', jointsN: '{0} 个关节',
   },
 };
 
